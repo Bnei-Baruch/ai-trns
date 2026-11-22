@@ -12,6 +12,14 @@ from tests.conftest import H
 from tests.test_worker import server, wait_status  # noqa: F401 (fixture)
 
 MEDIA = "https://cdn.example.org/lesson.mp3"
+
+
+@pytest.fixture(autouse=True)
+def media_has_audio(monkeypatch):
+    """MEDIA is not fetched: the worker's check for an audio track (ai_trns.media) takes it as audio"""
+    from ai_trns import audio
+    real = audio.audio_duration
+    monkeypatch.setattr(audio, "audio_duration", lambda source: 60.0 if source == MEDIA else real(source))
 SRT = ("1\n00:00:00,370 --> 00:00:02,100\nשלום,\nעולם.\n\n"
        "2\n00:00:02,500 --> 00:00:03,900\nלחו\"ל היום\n\n")
 

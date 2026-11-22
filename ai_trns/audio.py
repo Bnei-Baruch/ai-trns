@@ -1,3 +1,4 @@
+import json
 import re
 import subprocess
 from typing import Callable, Optional
@@ -47,6 +48,27 @@ def get_duration(source: str) -> float:
         return float(result.stdout.decode().strip())
     except ValueError:
         return 0.0
+
+
+def audio_duration(source: str) -> float:
+    """Seconds of the source's first audio track (the container's duration if the track has none);
+    0 if it has no audio track or cannot be read (e.g. an image served as audio)"""
+    cmd = ["ffprobe", *_protocols(source), "-i", source, "-select_streams", "a:0",
+           "-show_entries", "stream=codec_type,duration:format=duration", "-v", "quiet", "-of", "json"]
+    try:
+        result = subprocess.run(cmd, stdout=subprocess.PIPE, timeout=120)
+        info = json.loads(result.stdout or b"{}")
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return 0.0
+    if not any(s.get("codec_type") == "audio" for s in info.get("streams") or []):
+        return 0.0
+    for value in [*(s.get("duration") for s in info["streams"]), (info.get("format") or {}).get("duration")]:
+        try:
+            if float(value) > 0:
+                return float(value)
+        except (TypeError, ValueError):
+            pass
+    return 0.0
 
 
 def load_pcm(path: str):

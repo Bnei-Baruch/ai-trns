@@ -17,7 +17,7 @@ from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Query, Re
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 
-from .. import protocol
+from .. import media, protocol
 from ..subtitles import render
 from . import config, diarize, live, results, review, tadiff
 from .auth import Principal, can_see, principal
@@ -149,9 +149,16 @@ def create_job(
     fix_rtl: bool = Form(False),
     start: Optional[str] = Form(None, description="a clip of the media: its start (seconds, 3m17s or 03:17)"),
     end: Optional[str] = Form(None, description="the clip's end; none: to the end of the media"),
+    uid: Optional[str] = Form(None, description="the kmedia content unit of `url`: if its file has no audio, "
+                                                "the unit's other audio files, then its videos, are tried"),
 ):
     params = {"lang": lang, "formats": results.parse_formats(format, "transcribe"), "profile": profile,
               "fix_rtl": fix_rtl}
+    uid = (uid or "").strip() or None
+    if uid:
+        if not media.UID_RE.match(uid):
+            raise HTTPException(422, "uid: a kmedia content unit id (8 letters and digits)")
+        params["uid"] = uid
     part = clip_of(start, end)
     if part:
         # only this part of the media is processed; the result's times are the media's
