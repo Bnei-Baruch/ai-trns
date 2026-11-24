@@ -10,11 +10,15 @@ from fastapi import HTTPException, UploadFile
 from .. import audio, clip
 from . import config
 from .auth import Principal
-from .jobs import TRANSCRIBE, JobStore, engine_of
+from .jobs import JobStore
 
 log = logging.getLogger("ai-trns")
 
 UPLOAD = "upload"
+# the source of a job that has no media (a locate job for a text)
+NO_MEDIA = "-"
+# kinds whose uploaded audio is transcribed (AI_TRNS_TRANSCRIBE_UPLOADS)
+TRANSCRIBED = ("transcribe", "tadiff", "docdiff")
 
 
 def save_upload(file: UploadFile, dest: str):
@@ -29,18 +33,22 @@ def save_upload(file: UploadFile, dest: str):
 
 
 def create_job(store: JobStore, who: Principal, params: dict, file: Optional[UploadFile], url: Optional[str],
-               inputs: Optional[dict] = None, uploads: Optional[dict] = None) -> str:
-    """A queued job for the audio in `file` or at `url` (exactly one). inputs: {name: bytes} and
-    uploads: {name: UploadFile} are saved in the job dir for the worker or the result renderer"""
-    if (file is None) == (not url):
+               inputs: Optional[dict] = None, uploads: Optional[dict] = None, media_needed: bool = True) -> str:
+    """A queued job for the audio in `file` or at `url` (exactly one; neither if not media_needed). inputs:
+    {name: bytes} and uploads: {name: UploadFile} are saved in the job dir for the worker or the result renderer"""
+    if not media_needed:
+        file, url = None, None
+    elif (file is None) == (not url):
         raise HTTPException(422, "pass exactly one of an audio file or `url`")
-    if file is not None and engine_of(params) == TRANSCRIBE and not config.TRANSCRIBE_UPLOADS:
+    if file is not None and params.get("kind", "transcribe") in TRANSCRIBED and not config.TRANSCRIBE_UPLOADS:
         raise HTTPException(422, "audio files are not accepted for transcription, pass `url`")
     job_id = uuid.uuid4().hex
     job_dir = store.job_dir(job_id)
     os.makedirs(job_dir, exist_ok=True)
     try:
-        if url:
+        if not media_needed:
+            source = NO_MEDIA
+        elif url:
             if not config.ALLOWED_URL_HOSTS:
                 raise HTTPException(422, "URL input is disabled (AI_TRNS_ALLOWED_URL_HOSTS is empty)")
             try:

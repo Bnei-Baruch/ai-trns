@@ -65,3 +65,7 @@ WORK_DIR = os.environ.get("AI_TRNS_WORK_DIR", "./work")
 # (ai_trns.worker.wavcache). Unset = every job converts its audio. A 1 h lesson is ~115 MB
 AUDIO_CACHE_DIR = os.environ.get("AI_TRNS_AUDIO_CACHE_DIR", "")
 AUDIO_CACHE_S = float(os.environ.get("AI_TRNS_AUDIO_CACHE_S", "900"))
+# locate jobs (ai_trns.locate): the lessons' transcripts, kept by kmedia file id (a file's content never changes),
+# so a date asked again is not transcribed again; at most this many MB, each kept 30 days since last use
+LOCATE_CACHE_DIR = os.environ.get("AI_TRNS_LOCATE_CACHE_DIR") or os.path.join(WORK_DIR, "locate-cache")
+LOCATE_CACHE_MB = float(os.environ.get("AI_TRNS_LOCATE_CACHE_MB", "500"))

@@ -70,10 +70,11 @@ def load_words(data) -> list[Word]:
     return words
 
 
-def _norm(token: str) -> str:
+def norm(token: str) -> str:
     """Niqqud, quotes and punctuation stripped; a token with no letters/digits left (dash, maqaf...) is not a word"""
     norm = _PUNCT_RE.sub("", _QUOTE_RE.sub("", _NIQQUD_RE.sub("", token)))
     return norm if any(c.isalnum() for c in norm) else ""
+
 
 
 def _similar(a: str, b: str, threshold: float) -> bool:
@@ -116,7 +117,7 @@ def _fuzzy_ops(ref: list[str], hyp: list[str], i0: int, j0: int, threshold: floa
     return ops
 
 
-def _word_ops(ref: list[str], hyp: list[str], threshold: float) -> list[tuple]:
+def word_ops(ref: list[str], hyp: list[str], threshold: float) -> list[tuple]:
     ops = []
     matcher = SequenceMatcher(None, ref, hyp, autojunk=False)
     for tag, i1, i2, j1, j2 in matcher.get_opcodes():
@@ -135,17 +136,17 @@ def compare(text: str, words: list[Word], fuzzy_threshold: float = FUZZY_THRESHO
     tokens = text.split()
     ref_orig_idx, ref = [], []
     for idx, tok in enumerate(tokens):
-        norm = _norm(tok)
-        if norm:
+        key = norm(tok)
+        if key:
             ref_orig_idx.append(idx)
-            ref.append(norm)
+            ref.append(key)
 
     heard, hyp = [], []
     for w in words:
-        norm = _norm(w.text)
-        if norm:
+        key = norm(w.text)
+        if key:
             heard.append(w)
-            hyp.append(norm)
+            hyp.append(key)
 
     result = {"removed": [], "added": [], "changed": []}
     last_ref, last_hyp = -1, -1  # last equal word seen, for positioning removed/added ranges
@@ -177,7 +178,7 @@ def compare(text: str, words: list[Word], fuzzy_threshold: float = FUZZY_THRESHO
         run_ref.clear()
         run_hyp.clear()
 
-    for op in _word_ops(ref, hyp, fuzzy_threshold):
+    for op in word_ops(ref, hyp, fuzzy_threshold):
         kind = op[0]
         if kind == "eq":
             flush()

@@ -19,17 +19,17 @@ from fastapi.responses import FileResponse, Response
 
 from .. import media, protocol
 from ..subtitles import render
-from . import config, diarize, live, results, review, tadiff
+from . import config, diarize, live, locate, results, review, tadiff
 from .auth import Principal, can_see, principal
 from .requestlog import RequestLog
 from .jobs import CANCELLED, DONE, ERROR, QUEUED, RUNNING, TRANSCRIBE, JobStore, kind_of
-from .submit import UPLOAD, clip_of, create_job as submit_job, job_view as view_of
+from .submit import NO_MEDIA, UPLOAD, clip_of, create_job as submit_job, job_view as view_of
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("ai-trns")
 
 # Job inputs a worker may download (GET /worker/jobs/{id}/files/{name})
-WORKER_FILE_RE = re.compile(r"^(cues\.json|sample\d+\.[a-z0-9]{1,5})$")
+WORKER_FILE_RE = re.compile(r"^(cues\.json|text\.txt|sample\d+\.[a-z0-9]{1,5})$")
 # Workers not heard from for this long are dropped from /health
 WORKER_SEEN_S = 300
 
@@ -93,6 +93,7 @@ app.include_router(tadiff.tadiff)
 app.include_router(tadiff.docdiff)
 app.include_router(diarize.router)
 app.include_router(live.router)
+app.include_router(locate.router)
 
 
 def require_worker(request: Request):
@@ -254,7 +255,10 @@ def worker_lease(body: dict = Body(...)):
     log.info("job %s leased to %s (attempt %d)", job["id"], worker, job["attempts"])
     if live.is_live(job):
         app.state.live.leased(job["id"])
-    source = {"upload": f"/worker/jobs/{job['id']}/audio"} if job["source"] == UPLOAD else {"url": job["source"]}
+    if job["source"] == UPLOAD:
+        source = {"upload": f"/worker/jobs/{job['id']}/audio"}
+    else:
+        source = {} if job["source"] == NO_MEDIA else {"url": job["source"]}
     return {"id": job["id"], "params": job["params"], "source": source, "lease_s": protocol.LEASE_S}
 
 

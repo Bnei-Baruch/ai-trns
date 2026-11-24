@@ -15,7 +15,7 @@ FINAL = (DONE, ERROR, CANCELLED)
 # Worker engines; a job's engine follows from its kind (params["kind"], "transcribe" if absent)
 TRANSCRIBE, DIARIZE, LIVE = "transcribe", "diarize", "live"
 KIND_ENGINES = {"transcribe": TRANSCRIBE, "tadiff": TRANSCRIBE, "docdiff": TRANSCRIBE, "diarize": DIARIZE,
-                "live": LIVE}
+                "live": LIVE, "locate": TRANSCRIBE}
 
 
 def kind_of(params: dict) -> str:
