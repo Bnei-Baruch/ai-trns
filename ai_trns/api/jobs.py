@@ -14,16 +14,16 @@ FINAL = (DONE, ERROR, CANCELLED)
 
 # Worker engines; a job's engine follows from its kind (params["kind"], "transcribe" if absent)
 TRANSCRIBE, DIARIZE, LIVE = "transcribe", "diarize", "live"
-KIND_ENGINES = {"transcribe": TRANSCRIBE, "tadiff": TRANSCRIBE, "docdiff": TRANSCRIBE, "diarize": DIARIZE,
-                "live": LIVE, "locate": TRANSCRIBE}
+KIND_ENGINES = {"transcribe": TRANSCRIBE, "diarize": DIARIZE, "live": LIVE, "locate": TRANSCRIBE}
 
 
 def kind_of(params: dict) -> str:
     return params.get("kind", "transcribe")
 
 
-def engine_of(params: dict) -> str:
-    return KIND_ENGINES[kind_of(params)]
+def engine_of(params: dict) -> Optional[str]:
+    """None for a kind no longer served (tadiff, docdiff: replaced by locate): no worker takes it"""
+    return KIND_ENGINES.get(kind_of(params))
 
 
 class JobStore:

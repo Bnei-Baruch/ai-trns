@@ -18,7 +18,7 @@ UPLOAD = "upload"
 # the source of a job that has no media (a locate job for a text)
 NO_MEDIA = "-"
 # kinds whose uploaded audio is transcribed (AI_TRNS_TRANSCRIBE_UPLOADS)
-TRANSCRIBED = ("transcribe", "tadiff", "docdiff")
+TRANSCRIBED = ("transcribe",)
 
 
 def save_upload(file: UploadFile, dest: str):

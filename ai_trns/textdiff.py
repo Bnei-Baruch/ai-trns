@@ -1,5 +1,6 @@
 """
-Word-level diff of a reference text against heard words (moved from stt-api tadiff/diff.py).
+Word-level diff of a reference text against heard words (moved from stt-api tadiff/diff.py; the /tadiff and
+/docdiff endpoints are gone, ai_trns.locate uses it: the place of a text and its diff).
 Pure logic, stdlib only.
 
 Both sides are normalized the same way (niqqud, quotes, punctuation stripped) before

@@ -69,6 +69,8 @@ Each job records its `owner` (`user:<sub>` or `key:<name>`). With no issuer and 
 | `GET` | `/jobs/{id}` | `status` (`queued`, `running`, `done`, `error`, `cancelled`), `stage`, `progress` 0..1, `queue_position`, `worker`, `attempts`, `error` |
 | `GET` | `/jobs/{id}/result?format=srt&fix_rtl=` | result; any format, also one not asked for, is rendered from the job's words |
 | `DELETE` | `/jobs/{id}` | cancel (a running job stops at the worker's next heartbeat) |
+| `POST` | `/locate/clip` | multipart: `file` **or** `url` (a clip cut from a kmedia lesson), `name` (its file name; default: the upload's), `date` (default: from the name), `uid` (only this unit), `lang` → `202` + job. Its result (JSON): the lesson (`uid`, `file_id`), `start_s` / `end_s`, `method` (`audio`, else `text`), `score`, a kabbalahmedia.info `link` — `ai_trns/locate` |
+| `POST` | `/locate/text` | `text`, `date` (the lessons of that date) or `uid`, `lang` → `202` + job; the result as above with the diff of the text against what was said |
 | `POST` | `/render?format=srt&fix_rtl=` | words document (JSON body) → SRT / txt, no job, no GPU |
 | `GET` | `/health` | queue length, workers seen in the last 5 min and their jobs (no auth) |
 
@@ -115,6 +117,7 @@ Worker (`ai-trns-worker.env`):
 | `AI_TRNS_BATCH_SIZE` | `8` | batch of the `served` profile |
 | `AI_TRNS_IDLE_UNLOAD_S` | `300` | the GPU is shared: models are unloaded after this idle time |
 | `AI_TRNS_WORK_DIR` | `./work` | temporary audio of the running job |
+| `AI_TRNS_LOCATE_CACHE_DIR` / `_MB` | `<work dir>/locate-cache` / `500` | locate: lesson transcripts by kmedia file id |
 | `AI_TRNS_WORKER_ID` | `<host>-<pid>` | |
 
 ## Install

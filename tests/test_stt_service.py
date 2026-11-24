@@ -150,9 +150,6 @@ def test_uploads_for_transcription_are_refused_when_off(client, api_config, audi
     with open(audio_file, "rb") as f:
         r = client.post("/jobs", headers=H, files={"file": ("in.mp3", f)})
     assert r.status_code == 422 and "url" in r.json()["detail"]
-    with open(audio_file, "rb") as f:
-        r = client.post("/tadiff/compare", headers=H, files={"audio": ("in.mp3", f)}, data={"text": "שלום"})
-    assert r.status_code == 422
     assert client.post("/jobs", headers=H, data={"url": MEDIA}).status_code == 202
     # diarize runs on this GPU, its audio may still be uploaded
     with open(audio_file, "rb") as f:
