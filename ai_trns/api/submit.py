@@ -10,11 +10,13 @@ from fastapi import HTTPException, UploadFile
 from .. import audio, clip
 from . import config
 from .auth import Principal
-from .jobs import TRANSCRIBE, JobStore, engine_of
+from .jobs import JobStore
 
 log = logging.getLogger("ai-trns")
 
 UPLOAD = "upload"
+# kinds whose uploaded audio is transcribed (AI_TRNS_TRANSCRIBE_UPLOADS)
+TRANSCRIBED = ("transcribe",)
 
 
 def save_upload(file: UploadFile, dest: str):
@@ -30,11 +32,11 @@ def save_upload(file: UploadFile, dest: str):
 
 def create_job(store: JobStore, who: Principal, params: dict, file: Optional[UploadFile], url: Optional[str],
                inputs: Optional[dict] = None, uploads: Optional[dict] = None) -> str:
-    """A queued job for the audio in `file` or at `url` (exactly one). inputs: {name: bytes} and
-    uploads: {name: UploadFile} are saved in the job dir for the worker or the result renderer"""
+    """A queued job for the audio in `file` or at `url` (exactly one). inputs: {name: bytes} and uploads:
+    {name: UploadFile} are saved in the job dir for the worker or the result renderer"""
     if (file is None) == (not url):
         raise HTTPException(422, "pass exactly one of an audio file or `url`")
-    if file is not None and engine_of(params) == TRANSCRIBE and not config.TRANSCRIBE_UPLOADS:
+    if file is not None and params.get("kind", "transcribe") in TRANSCRIBED and not config.TRANSCRIBE_UPLOADS:
         raise HTTPException(422, "audio files are not accepted for transcription, pass `url`")
     job_id = uuid.uuid4().hex
     job_dir = store.job_dir(job_id)

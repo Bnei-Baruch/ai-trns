@@ -337,6 +337,10 @@ def run_locally(client: Client, models: Models, job: dict, job_dir: str, beat: "
     return doc
 
 
+def has_model(lang: str) -> bool:
+    return os.path.isdir(os.path.join(config.MODELS_DIR, lang))
+
+
 def stage_seconds(doc: dict) -> str:
     """For the log: the seconds of each stage a document's stats have (a diarize job's)"""
     seconds = (doc.get("stats") or {}).get("seconds") or {}
@@ -360,6 +364,19 @@ def send_result(client: Client, job_id: str, doc: dict):
             time.sleep(RESULT_RETRY_S)
 
 
+def with_playable_media(job: dict, beat: "Heartbeat") -> dict:
+    """The job with a media URL that has audio: its own, or another file of its kmedia unit (params `uid`,
+    ai_trns.media); raises media.NoAudio. Before the STT service too, which cannot tell why a file fails"""
+    from .. import media
+    beat.update("checking_media", 0.0)
+    url = job["source"]["url"]
+    found, _ = media.playable(url, job["params"].get("uid"), job["params"].get("lang"))
+    if found == url:
+        return job
+    log.info("job %s: media %s instead of %s", job["id"], found, url)
+    return {**job, "source": {**job["source"], "url": found}}
+
+
 def run_job(client: Client, models: Models, job: dict, shutdown: Optional[threading.Event] = None):
     job_id, params = job["id"], job["params"]
     job_dir = os.path.join(config.WORK_DIR, job_id)
@@ -367,6 +384,8 @@ def run_job(client: Client, models: Models, job: dict, shutdown: Optional[thread
     t0 = time.time()
     try:
         with Heartbeat(client, job_id) as beat:
+            if params.get("kind") != LIVE and "url" in job["source"]:
+                job = with_playable_media(job, beat)
             if params.get("kind") == LIVE:
                 doc = live(client, models, job, beat, shutdown)
             elif by_service(job):
@@ -382,8 +401,8 @@ def run_job(client: Client, models: Models, job: dict, shutdown: Optional[thread
         if doc is None:
             return
         send_result(client, job_id, doc)
-        log.info("job %s done in %.0f s: %.0f s of audio, %d words%s", job_id, time.time() - t0, doc["duration_s"],
-                 len(doc["words"]), stage_seconds(doc))
+        log.info("job %s done in %.0f s: %.0f s of audio, %d words%s", job_id, time.time() - t0,
+                 doc["duration_s"], len(doc["words"]), stage_seconds(doc))
     except ApiError as e:
         # 409: the job was cancelled or given to another worker meanwhile; nothing to report
         log.warning("job %s: %s", job_id, e)

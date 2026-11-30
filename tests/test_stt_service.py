@@ -12,6 +12,14 @@ from tests.conftest import H
 from tests.test_worker import server, wait_status  # noqa: F401 (fixture)
 
 MEDIA = "https://cdn.example.org/lesson.mp3"
+
+
+@pytest.fixture(autouse=True)
+def media_has_audio(monkeypatch):
+    """MEDIA is not fetched: the worker's check for an audio track (ai_trns.media) takes it as audio"""
+    from ai_trns import audio
+    real = audio.audio_duration
+    monkeypatch.setattr(audio, "audio_duration", lambda source: 60.0 if source == MEDIA else real(source))
 SRT = ("1\n00:00:00,370 --> 00:00:02,100\nשלום,\nעולם.\n\n"
        "2\n00:00:02,500 --> 00:00:03,900\nלחו\"ל היום\n\n")
 
@@ -142,9 +150,6 @@ def test_uploads_for_transcription_are_refused_when_off(client, api_config, audi
     with open(audio_file, "rb") as f:
         r = client.post("/jobs", headers=H, files={"file": ("in.mp3", f)})
     assert r.status_code == 422 and "url" in r.json()["detail"]
-    with open(audio_file, "rb") as f:
-        r = client.post("/tadiff/compare", headers=H, files={"audio": ("in.mp3", f)}, data={"text": "שלום"})
-    assert r.status_code == 422
     assert client.post("/jobs", headers=H, data={"url": MEDIA}).status_code == 202
     # diarize runs on this GPU, its audio may still be uploaded
     with open(audio_file, "rb") as f:

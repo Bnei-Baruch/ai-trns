@@ -1,7 +1,7 @@
 # Архитектура ai-trns
 
 ai-trns — сервис распознавания речи: аудио → слова с таймкодами → SRT / txt. Плюс инструменты поверх
-распознавания из stt-api: спикеры (`/diarize`), сравнение текста с аудио (`/tadiff`, `/docdiff`), проверка качества (`/review`).
+распознавания из stt-api: спикеры (`/diarize`), проверка качества (`/review`).
 Состоит из API-сервера (без GPU) и GPU-воркеров. Документ описывает, как они связаны,
 где лежит код и где что развёрнуто.
 
@@ -42,7 +42,6 @@ ai-trns/
     words.py               контракт «документ со словами» — граница GPU/CPU
     cues.py                слова → реплики → SRT (алгоритм whisper_trainer, перенесён 1:1)
     subtitles.py           слова → txt / srt / json, RTL-маркеры для иврита
-    textdiff.py            текст ↔ услышанные слова: removed / added / changed (/tadiff, /docdiff)
     diarize/               спикеры: engine.py — движок воркера (pyannote, MMS-CTC); srt, mapping,
                            resegment, labels — без моделей
     audio.py               ffprobe / ffmpeg: длительность, конвертация, декодирование в массив
@@ -56,11 +55,10 @@ ai-trns/
       auth.py              авторизация: токены Keycloak, ключи сервисов, владельцы задач
       jobs.py              хранилище задач (SQLite): очередь, аренда, истечение, TTL
       review.py            проверка качества STT людьми (/review/*, перенесено из stt-api)
-      tadiff.py, diarize.py  /tadiff, /docdiff, /diarize (перенесено из stt-api): создают задачи
+      diarize.py           /diarize (перенесено из stt-api): создаёт задачи
       live.py              /live: задача вида live, её события по SSE, стоп (TASK-live-transcription.md)
       results.py           виды задач: форматы результата и их рендер, счётчики
       submit.py            создание задачи из файла / URL и входов вида задачи
-      docx_marks.py        текст из .docx и подсветка слов (/docdiff)
       config.py            настройки из окружения (AI_TRNS_*)
     paragraphs/            абзацы урока (TASK-speakers-paragraphs.md): build.py — реплики спикеров, абзацы Рава, чтец
                            (CPU); client.py — вызов сервиса абзацев из diarize-воркера; service.py — сам сервис
@@ -183,11 +181,11 @@ ai-trns/
 - Воркер не качает и не декодирует аудио: отдаёт сервису URL задачи и ждёт его SRT. Diarize по-прежнему идёт на своём GPU.
 - Сервис принимает только URL и только иврит. Загруженные файлы и другие языки (`en`, `ru`, `auto`) воркер
   распознаёт своей моделью `models/<lang>` (`by_service()` в `worker/__main__.py`). Если моделей на воркере нет —
-  API не принимает файлы для transcribe / tadiff / docdiff (`AI_TRNS_TRANSCRIBE_UPLOADS=0`, по умолчанию).
+  API не принимает файлы для transcribe (`AI_TRNS_TRANSCRIBE_UPLOADS=0`, по умолчанию).
   На `ai-tools` (2026-11-04): модели `he`, `en`, `ru` (взяты из exec-api), `AI_TRNS_TRANSCRIBE_UPLOADS=1`.
 - SRT сервиса хранится в документе (`"srt"`) и отдаётся без изменений; `cues.py` его не пересобирает.
   Слов с таймкодами сервис не даёт: время каждого слова раскладывается внутри его реплики (`interpolated: true`,
-  `timing.source = "service_cues"`). Для txt и tadiff/docdiff этого хватает, таймкоды слов грубее.
+  `timing.source = "service_cues"`). Для txt этого хватает, таймкоды слов грубее (до реплики).
 - `model` в документе — `whisper_trainer@<sha bundle>` из `/health` сервиса.
 - Прогресса внутри файла сервис не сообщает: стадии `queued_upstream` → `transcribing`. Отменить задачу
   у сервиса нельзя, воркер просто перестаёт ждать.
@@ -235,29 +233,25 @@ ai-trns/
 **stt-api** (`~/projects/stt-api`, был на хосте `stt`; **удалён 2026-11-04**, бэкап — `TASK-cleanup-old.md`):
 - `/stt/*` — прокси на Whisper-сервис whisper_trainer (через Angie `/whisper/`). Больше не нужен: страница תמלול в ai-tools ходит прямо в `/jobs` ai-trns;
 - `/review/*` — перенесено в ai-trns (`ai_trns/api/review.py`), см. ниже;
-- `/diarize`, `/tadiff`, `/docdiff` — перенесено в ai-trns, см. ниже. В UI ai-tools ходят в ai-trns, страницы выключены в меню.
+- `/diarize` — перенесено в ai-trns, см. ниже. `/tadiff`, `/docdiff` были перенесены и удалены (2026-11-24):
+  место текста или клипа в уроке ищет archive-stt (слова уроков и звук — у него, `/locate` ai-trns и `textdiff.py`
+  удалены 2026-11-30).
 
-### Виды задач: `/tadiff`, `/docdiff`, `/diarize`
+### Вид задач: `/diarize`
 
 Пути и поля запросов те же, что в stt-api. Главное отличие: **ответ не сразу**. GPU на API нет, поэтому запрос
 создаёт задачу (202, как `POST /jobs`), результат — `GET /jobs/{id}/result`. Счётчики (бывшие заголовки
-`X-Docdiff-*`, `X-Diarize-*`) — в поле `stats` задачи и в тех же заголовках ответа с результатом.
+`X-Diarize-*`) — в поле `stats` задачи и в тех же заголовках ответа с результатом.
 Аудио — файлом (`audio`) или ссылкой (`url`, те же разрешённые хосты, что у `/jobs`).
 
 | Вид (`params.kind`) | Движок воркера | Создаёт | Результат (первый — по умолчанию) |
 |---|---|---|---|
 | `transcribe` | transcribe | `POST /jobs` | txt, srt, json |
-| `tadiff` | transcribe | `POST /tadiff/compare` (аудио + `text`) | diff (JSON stt-api), txt, srt, json |
-| `docdiff` | transcribe | `POST /docdiff/compare` (`.docx` + аудио) | docx (`<имя>_marked.docx`), diff, txt, srt, json |
 | `diarize` | diarize | `POST /diarize/srt`, `/diarize/words` (аудио + SRT + образцы голоса) | srt (размеченный), json (слова со спикерами) |
 
-Сразу, без задачи и GPU: `POST /tadiff/compare-timestamps` (текст + слова с таймкодами) и `POST /diarize/words/srt`
+Сразу, без задачи и GPU: `POST /diarize/words/srt`
 (слова со спикерами → новый SRT).
 
-- **tadiff / docdiff** — это обычное распознавание. Воркер не знает, что это сравнение. Когда приходят слова,
-  API сравнивает их с текстом (`textdiff.py`, логика stt-api без изменений). В stt-api для этого был отдельный
-  Whisper (transformers, `whisper-prev`) + CTC-выравнивание; здесь та же модель, что для субтитров, и её
-  собственные таймкоды слов. Поэтому диффы с stt-api могут отличаться там, где модели слышат по-разному.
 - **diarize** — свой движок воркера (`diarize/engine.py`, код stt-api): pyannote на весь файл, образцы голоса
   (`AI_TRNS_SPEAKERS_DIR/<Имя>/*.mp3`, на воркере, плюс присланные с запросом), каждое слово каждой реплики
   выравнивается MMS-CTC (запасной вариант — VAD из faster-whisper вместо torch.hub). Воркер возвращает документ
@@ -360,7 +354,6 @@ Rocky Linux 9.5 (glibc 2.34), RTX 3070 8 ГБ, 15 ГБ RAM, CUDA 13.1.
 | Поправка таймкодов в реплики, а не в слова | Сдвиг слов изменил бы паузы, по которым режутся реплики, и результат перестал бы совпадать с whisper_trainer |
 | Один алгоритм SRT (whisper_trainer) | Откалиброван по профессиональным субтитрам архива. Старые варианты были хуже и с багами (`ToSubs` терял последнее слово) |
 | Код whisper_trainer не копировать, а вызывать | Их декодер активно развивается, и их оценка качества должна видеть ровно прод-код. Копия разошлась бы |
-| tadiff / docdiff — распознавание + сравнение на API | Второй Whisper на GPU не нужен, сравнение дешёвое и повторяемое из слов |
 | diarize — отдельный движок, SRT на API | pyannote и MMS тяжёлые и нужны не на каждом GPU; документ со словами и спикерами позволяет перестроить SRT без GPU |
 | HTTP-клиент воркера только на stdlib | Воркер можно запустить внутри locked-окружения whisper_trainer, не добавляя туда пакеты |
 | Модель выгружается при простое | GPU 8 ГБ делят воркеры ai-trns (live, transcribe, diarize) и ollama. Загрузка занимает около 1 с |
