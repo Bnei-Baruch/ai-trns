@@ -19,11 +19,11 @@ from fastapi.responses import FileResponse, Response
 
 from .. import media, protocol
 from ..subtitles import render
-from . import config, diarize, live, locate, results, review
+from . import config, diarize, live, results, review
 from .auth import Principal, can_see, principal
 from .requestlog import RequestLog
 from .jobs import CANCELLED, DONE, ERROR, QUEUED, RUNNING, TRANSCRIBE, JobStore, kind_of
-from .submit import NO_MEDIA, UPLOAD, clip_of, create_job as submit_job, job_view as view_of
+from .submit import UPLOAD, clip_of, create_job as submit_job, job_view as view_of
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("ai-trns")
@@ -82,7 +82,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="ai-trns", lifespan=lifespan)
 if config.CORS_ORIGINS:
-    # exposed: the result's file name and the X-<Kind>-* counters of diarize / locate results
+    # exposed: the result's file name and the X-<Kind>-* counters of diarize results
     app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS,
                        allow_methods=["GET", "POST", "PUT", "DELETE"], allow_headers=["*"],
                        expose_headers=["Content-Disposition", *results.STATS_HEADERS])
@@ -91,7 +91,6 @@ app.add_middleware(RequestLog)
 app.include_router(review.router)
 app.include_router(diarize.router)
 app.include_router(live.router)
-app.include_router(locate.router)
 
 
 def require_worker(request: Request):
@@ -179,7 +178,7 @@ def job_status(job_id: str, who: Principal = Depends(principal)):
 
 @app.get("/jobs/{job_id}/result")
 def job_result(job_id: str, format: Optional[str] = Query(None, description="default: the first one asked for; "
-                                                          "txt, srt, json; srt, json, paragraphs for diarize jobs; json for locate jobs"),
+                                                          "txt, srt, json; srt, json, paragraphs for diarize jobs"),
                fix_rtl: Optional[bool] = None, who: Principal = Depends(principal)):
     """The result as rendered when the job finished, or rendered now from the worker's document.
     The job's stats come as X-<Kind>-* headers too"""
@@ -256,7 +255,7 @@ def worker_lease(body: dict = Body(...)):
     if job["source"] == UPLOAD:
         source = {"upload": f"/worker/jobs/{job['id']}/audio"}
     else:
-        source = {} if job["source"] == NO_MEDIA else {"url": job["source"]}
+        source = {"url": job["source"]}
     return {"id": job["id"], "params": job["params"], "source": source, "lease_s": protocol.LEASE_S}
 
 

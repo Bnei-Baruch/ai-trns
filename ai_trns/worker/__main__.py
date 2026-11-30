@@ -3,7 +3,6 @@ GPU worker: lease a job from the API, get its audio, run it through an engine, s
 document. Engines: transcribe (faster-whisper -> words document, or whisper_trainer's service
 with AI_TRNS_STT_URL: ai_trns.stt_service), diarize (pyannote + MMS -> diarization document,
 ai_trns.diarize) and live (a stream -> events while it plays, then a words document: ai_trns.live).
-A locate job (ai_trns.locate) runs on a transcribe worker: it needs the transcripts of the lessons it looks in.
 One job at a time per worker (one worker per GPU).
 Run: python -m ai_trns.worker
 """
@@ -27,7 +26,7 @@ log = logging.getLogger("ai-trns.worker")
 
 # Share of the job's progress taken by audio conversion; the rest is the engine
 CONVERT_SHARE = 0.1
-DIARIZE, LIVE, LOCATE = "diarize", "live", "locate"
+DIARIZE, LIVE = "diarize", "live"
 
 
 class Models:
@@ -342,79 +341,6 @@ def has_model(lang: str) -> bool:
     return os.path.isdir(os.path.join(config.MODELS_DIR, lang))
 
 
-def lesson_transcript(models: Models, candidate: dict, lang: str, beat: "Heartbeat") -> dict:
-    """A kmedia file's words document ({"words", "model"} only), from the cache or transcribed now: by the STT
-    service with AI_TRNS_STT_URL (Hebrew), else by the model here"""
-    from .. import sources, stt_service
-    from ..locate.engine import Cancelled
-    from ..transcriber import Cancelled as TranscriberCancelled
-    cache = sources.Cache(config.LOCATE_CACHE_DIR, config.LOCATE_CACHE_MB, 30)
-    key = f"{candidate['file_id']}{lang}"
-    cached = cache.get(key)
-    if cached:
-        return json.loads(cached)
-    url = candidate["url"]
-    doc = None
-    if config.STT_URL and lang == "he":
-        try:
-            doc = stt_service.transcribe(config.STT_URL, url, lang, config.STT_TIMEOUT_S, None, beat.cancelled.is_set)
-        except stt_service.Cancelled:
-            raise Cancelled() from None
-        except stt_service.Unavailable as e:
-            if not (config.STT_FALLBACK and has_model(lang)):
-                raise
-            log.warning("locate: %s, transcribing %s on the local model", e, candidate["file_id"])
-    if doc is None:
-        try:
-            doc = models.get(lang).transcribe(audio.load_pcm(url), batch_size=config.BATCH_SIZE,
-                                              should_cancel=beat.cancelled.is_set)
-        except TranscriberCancelled:
-            raise Cancelled() from None
-        models.last_used = time.time()
-    kept = {"model": doc.get("model"),
-            "words": [{k: w[k] for k in ("word", "start_s", "end_s")} for w in doc["words"]]}
-    try:
-        cache.put(key, json.dumps(kept, ensure_ascii=False))
-    except OSError as e:
-        log.warning("locate: cache %s: %s", key, e)
-    return kept
-
-
-def locate(client: Client, models: Models, job: dict, job_dir: str, beat: "Heartbeat") -> Optional[dict]:
-    """The locate engine (ai_trns.locate.engine); None if cancelled"""
-    from ..locate import engine
-    from ..transcriber import Cancelled as TranscriberCancelled
-    job_id, params = job["id"], job["params"]
-
-    def transcribe_pcm(pcm, lang):
-        try:
-            doc = models.get(lang).transcribe(pcm, batch_size=config.BATCH_SIZE, should_cancel=beat.cancelled.is_set)
-        except TranscriberCancelled:
-            raise engine.Cancelled() from None
-        models.last_used = time.time()
-        return doc
-
-    means = engine.Means(pcm=audio.load_pcm, transcript=lambda c, lang: lesson_transcript(models, c, lang, beat),
-                         transcribe_pcm=transcribe_pcm if has_model(params["lang"]) else None,
-                         progress=beat.update, cancelled=beat.cancelled.is_set)
-    try:
-        if params.get("mode") == "text":
-            path = os.path.join(job_dir, "text.txt")
-            client.download(client.file_path(job_id, "text.txt"), path)
-            with open(path, encoding="utf-8") as f:
-                return engine.run_text(params, f.read(), means)
-        if "upload" in job["source"]:
-            beat.update("downloading", 0.0)
-            source = os.path.join(job_dir, "upload")
-            client.download(job["source"]["upload"], source)
-        else:
-            source = job["source"]["url"]
-        return engine.run_clip(params, source, means)
-    except engine.Cancelled:
-        log.info("job %s cancelled", job_id)
-        return None
-
-
 def stage_seconds(doc: dict) -> str:
     """For the log: the seconds of each stage a document's stats have (a diarize job's)"""
     seconds = (doc.get("stats") or {}).get("seconds") or {}
@@ -458,12 +384,9 @@ def run_job(client: Client, models: Models, job: dict, shutdown: Optional[thread
     t0 = time.time()
     try:
         with Heartbeat(client, job_id) as beat:
-            # a locate job's uid is the lesson to look in, not the unit of its media
-            if params.get("kind") not in (LIVE, LOCATE) and "url" in job["source"]:
+            if params.get("kind") != LIVE and "url" in job["source"]:
                 job = with_playable_media(job, beat)
-            if params.get("kind") == LOCATE:
-                doc = locate(client, models, job, job_dir, beat)
-            elif params.get("kind") == LIVE:
+            if params.get("kind") == LIVE:
                 doc = live(client, models, job, beat, shutdown)
             elif by_service(job):
                 try:
@@ -478,14 +401,8 @@ def run_job(client: Client, models: Models, job: dict, shutdown: Optional[thread
         if doc is None:
             return
         send_result(client, job_id, doc)
-        if params.get("kind") == LOCATE:
-            m = doc.get("match") or {}
-            log.info("job %s done in %.0f s: %s", job_id, time.time() - t0,
-                     f"{m['uid']} {m['start_s']:.2f}-{m['end_s']:.2f} s by {m['method']} ({m['score']})" if m
-                     else f"not found in {len(doc['candidates'])} media")
-        else:
-            log.info("job %s done in %.0f s: %.0f s of audio, %d words%s", job_id, time.time() - t0,
-                     doc["duration_s"], len(doc["words"]), stage_seconds(doc))
+        log.info("job %s done in %.0f s: %.0f s of audio, %d words%s", job_id, time.time() - t0,
+                 doc["duration_s"], len(doc["words"]), stage_seconds(doc))
     except ApiError as e:
         # 409: the job was cancelled or given to another worker meanwhile; nothing to report
         log.warning("job %s: %s", job_id, e)
