@@ -19,7 +19,7 @@ from fastapi.responses import FileResponse, Response
 
 from .. import media, protocol
 from ..subtitles import render
-from . import config, diarize, live, results, review
+from . import config, diarize, live, results, review, semantic
 from .auth import Principal, can_see, principal
 from .requestlog import RequestLog
 from .jobs import CANCELLED, DONE, ERROR, QUEUED, RUNNING, TRANSCRIBE, JobStore, kind_of
@@ -91,6 +91,7 @@ app.add_middleware(RequestLog)
 app.include_router(review.router)
 app.include_router(diarize.router)
 app.include_router(live.router)
+app.include_router(semantic.router)
 
 
 def require_worker(request: Request):

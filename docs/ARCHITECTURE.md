@@ -57,12 +57,14 @@ ai-trns/
       review.py            проверка качества STT людьми (/review/*, перенесено из stt-api)
       diarize.py           /diarize (перенесено из stt-api): создаёт задачи
       live.py              /live: задача вида live, её события по SSE, стоп (TASK-live-transcription.md)
+      semantic.py          /v1/embeddings и /qdrant/* (только чтение): прокси на stt для сервисов (TASK-embeddings.md)
       results.py           виды задач: форматы результата и их рендер, счётчики
       submit.py            создание задачи из файла / URL и входов вида задачи
       config.py            настройки из окружения (AI_TRNS_*)
     paragraphs/            абзацы урока (TASK-speakers-paragraphs.md): build.py — реплики спикеров, абзацы Рава, чтец
                            (CPU); client.py — вызов сервиса абзацев из diarize-воркера; service.py — сам сервис
                            (mdb-lora на stt); evaluate.py — замер против отредактированной расшифровки
+    embeddings/            service.py — сервис эмбеддингов bge-m3 (OpenAI /v1/embeddings) на stt (TASK-embeddings.md)
     worker/                GPU-воркер
       __main__.py          цикл: аренда → аудио → распознавание → результат; кэш моделей
       client.py            HTTP-клиент к API (только стандартная библиотека)
@@ -269,6 +271,12 @@ ai-trns/
   его ставит модель; чтец — голос, объявляющий чтение, иначе по тексту источника (`source=` .txt/.docx). Сервис недоступен —
   задача всё равно `done`, причина в `stats.paragraphs_error`, абзацы = реплики.
 
+- **Семантический поиск** (`ai_trns/api/semantic.py`, `TASK-embeddings.md`): для сервисов (archive-backend) API проксирует
+  `POST /v1/embeddings` на сервис эмбеддингов (`AI_TRNS_EMBEDDINGS_URL`, bge-m3 на `stt`) и чтение Qdrant
+  (`/qdrant/collections/{name}`, `.../points/query`, `.../points/query/groups`; `AI_TRNS_QDRANT_URL`, коллекции из
+  `AI_TRNS_QDRANT_COLLECTIONS`). Только ключи сервисов; ключи `stt` — на сервере; заголовок `Server-Timing`.
+  Индексатор ходит на `stt` напрямую своим ключом.
+
 ### Проверка качества STT (`/review/*`)
 
 Те же пути и форматы, что в stt-api, и те же JSON-файлы (`AI_TRNS_REVIEW_DIR`): данные stt-api (`data/review`) можно просто скопировать.
@@ -326,6 +334,8 @@ Rocky Linux 9.5 (glibc 2.34), RTX 3070 8 ГБ, 15 ГБ RAM, CUDA 13.1.
 |---|---|
 | Модель абзацев | `/home/mdb-lora` (conda env `mdb-lora`, Qwen2.5-3B + LoRA `adapters/paragraphing/outputs/paragraphing`) |
 | Сервис абзацев | systemd `ai-trns-paragraphs` (пользователь `stt`, порт **8766**, `/home/stt/ai-trns-paragraphs`: `ai_trns/paragraphs/*` + `paragraphs.env` с ключом); 4,3 ГБ GPU при работе, выгрузка после 300 с |
+| Сервис эмбеддингов | systemd `ai-trns-embeddings` (пользователь `stt`, порт **8767**, `/home/stt/ai-trns-embeddings`: `ai_trns/embeddings/*` + `embeddings.env` с ключами `ai-trns-api`, `indexer`; conda env `embeddings` — клон `mdb-search`); bge-m3 fp16, 1,2 ГБ GPU в покое, до 2,2 ГБ под нагрузкой, не выгружается |
+| Qdrant | стенд archive-backend: `qdrant.service`, `/opt/qdrant`, `/etc/qdrant/config.yaml` (api_key), порты 6333/6334 на внутреннем IP; в ai-trns — этап 2 `TASK-embeddings.md` |
 | Удалено 2026-11-04 | stt-api (`/home/stt-api`, порт 8765) и старый тестовый `ai-trns` (`/home/ai-trns`, порт 8766); бэкап на `ai-tools:/root/backup-old-20261104/stt/` |
 | Оставлено | `/home/text_audio_align`, `/home/wav2vec2-asr-pipeline`, `/home/stt-api-client` — см. `TASK-cleanup-old.md` |
 

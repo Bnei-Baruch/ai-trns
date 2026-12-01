@@ -53,6 +53,17 @@ GOOGLE_CREDENTIALS = os.environ.get("AI_TRNS_GOOGLE_CREDENTIALS", "")
 GOOGLE_FOLDER = os.environ.get("AI_TRNS_GOOGLE_FOLDER", "")
 GOOGLE_DOC_ROLE = os.environ.get("AI_TRNS_GOOGLE_DOC_ROLE", "")
 
+# Semantic search (ai_trns.api.semantic): service keys only; proxies to the embeddings service
+# (ai_trns.embeddings.service) and, read-only, to Qdrant on the GPU host. Empty URL = that proxy is off (503)
+EMBEDDINGS_URL = os.environ.get("AI_TRNS_EMBEDDINGS_URL", "").rstrip("/")
+EMBEDDINGS_KEY = os.environ.get("AI_TRNS_EMBEDDINGS_KEY", "")
+EMBEDDINGS_TIMEOUT = float(os.environ.get("AI_TRNS_EMBEDDINGS_TIMEOUT", "30"))
+QDRANT_URL = os.environ.get("AI_TRNS_QDRANT_URL", "").rstrip("/")
+QDRANT_KEY = os.environ.get("AI_TRNS_QDRANT_KEY", "")
+QDRANT_TIMEOUT = float(os.environ.get("AI_TRNS_QDRANT_TIMEOUT", "10"))
+# Collections (or aliases) clients may read
+QDRANT_COLLECTIONS = _list("AI_TRNS_QDRANT_COLLECTIONS")
+
 # Human review of STT (ai_trns.api.review): sets, lessons and results as JSON files
 REVIEW_DIR = os.environ.get("AI_TRNS_REVIEW_DIR", "./review")
 # Request log (ai_trns.api.requestlog): every request to the API, one line each, in LOG_DIR/requests.log,

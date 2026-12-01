@@ -1,0 +1,17 @@
+[Unit]
+Description=ai-trns embeddings service (bge-m3, OpenAI /v1/embeddings, ai_trns.embeddings.service)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=stt
+WorkingDirectory=/home/stt/ai-trns-embeddings
+EnvironmentFile=/home/stt/ai-trns-embeddings/embeddings.env
+# the weights only from the local cache (~stt/.cache/huggingface): a model change is deliberate (and a reindex)
+Environment=HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 TOKENIZERS_PARALLELISM=false
+ExecStart=/home/stt/miniconda3/envs/embeddings/bin/python -m ai_trns.embeddings.service
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
