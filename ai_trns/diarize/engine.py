@@ -8,7 +8,8 @@ tadiff/transcribe/ctc_align.py): audio + cues -> diarization document (ai_trns.d
    clusters by cosine similarity (optionally a speaker also takes the other clusters close enough to it,
    AI_TRNS_DIARIZE_EXTRA_THRESHOLD); the rest stay SPEAKER_NN.
 3. Every word of a cue is force-aligned with CTC (Meta MMS_FA via torchaudio, text romanized
-   by uroman); if that fails, the cue's words are spread over its VAD speech regions.
+   by uroman); if that fails, the cue's words are spread over its VAD speech regions. A cue that carries
+   its words already timed (the job's input was words, ai_trns.diarize.timed) keeps their times: no CTC.
 4. A cue one speaker dominates gives all its words that speaker; a mixed one labels its words
    by speaker run (mapping.word_runs).
 
@@ -315,14 +316,18 @@ class Diarizer:
 
         lang_code = UROMAN_LANGS.get(lang, "heb")
         labeled = []
-        mixed_cues = fallback = 0
+        mixed_cues = fallback = timed = 0
         for cue_idx, cue in enumerate(cues):
             if should_cancel():
                 raise Cancelled()
             on_progress(DIARIZE_SHARE + (1 - DIARIZE_SHARE) * cue_idx / max(1, len(cues)))
             if not cue["text"].split():
                 continue
-            words, ok = self._cue_words(waveform, cue, lang_code)
+            if cue.get("words") is not None:  # timed already: as they are
+                words, ok = [{"word": w["word"], "start": w["start"], "end": w["end"]} for w in cue["words"]], True
+                timed += 1
+            else:
+                words, ok = self._cue_words(waveform, cue, lang_code)
             fallback += not ok
             cluster, mixed = mapping.dominant_cluster(cue["start"], cue["end"], turns, DOMINANT_RATIO)
             if mixed and len(words) > 1:
@@ -331,7 +336,8 @@ class Diarizer:
                     labeled.extend((words[i], run_cluster, cue_idx) for i in run_idx)
             else:
                 labeled.extend((w, cluster, cue_idx) for w in words)
-        log.info("words: %d, ctc failed on %d of %d cues", len(labeled), fallback, len(cues))
+        log.info("words: %d, %d cues timed already, ctc failed on %d of %d cues", len(labeled), timed, fallback,
+                 len(cues))
         lap("align")
 
         names = mapping.speaker_names([c for _, c, _ in labeled if c is not None], named)
@@ -344,6 +350,7 @@ class Diarizer:
             "words": [{"word": w["word"], "start": round(w["start"], 3), "end": round(w["end"], 3),
                        "speaker": names.get(c), "cue": cue_idx} for w, c, cue_idx in labeled],
             "stats": {"speakers": len(set(names.values())), "named": len(named),
-                      "mixed_cues": mixed_cues, "vad_fallback_cues": fallback, "seconds": seconds,
+                      "mixed_cues": mixed_cues, "vad_fallback_cues": fallback, "timed_cues": timed,
+                      "seconds": seconds,
                       "voices": voices, "uncertain_voices": sum(v["uncertain"] for v in voices)},
         }
