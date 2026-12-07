@@ -2,9 +2,10 @@
 from . import KIND, resegment
 from .srt import write_srt
 
-# Display labels in SRT / paragraphs output; the document keeps the raw ids. Three labels, no names of people:
-# the Rav (voice sample "Rav"), the reader of the source ("Reader": voice samples of readers, if any), the rest
-NAMES = {"Rav": "הרב", "Reader": "קריין"}
+# Display labels in SRT / paragraphs output; the document keeps the raw ids. No names of people but the teachers:
+# the Rav (voice sample "Rav"), Rabash in the recordings of his lessons (voice sample "Rabash"), the reader of the
+# source ("Reader": voice samples of readers, if any), the rest
+NAMES = {"Rav": "הרב", "Rabash": "רב״ש", "Reader": "קריין"}
 ANONYMOUS = "תלמיד"
 
 # Layout of an SRT rebuilt from words (resegment)

@@ -5,8 +5,9 @@ from typing import Iterable, Optional
 
 from ..diarize import labels
 
-# The speaker whose turns the paragraphing model splits (the model learned on edited lesson texts of the Rav)
-MODEL_SPEAKER = "Rav"
+# The speakers whose turns the paragraphing model splits: the teachers, the Rav and Rabash in his recordings (the
+# model learned on edited lesson texts of the Rav); never the reader
+MODEL_SPEAKERS = ("Rav", "Rabash")
 # The reader (labels.NAMES: קריין): first the voice (cluster) that announces the reading ("קטע מספר 3",
 # "אנחנו קוראים") -- its turns, except the ones that relay a question; if no voice does, the turns of someone
 # else whose words are mostly in the lesson's source text (runs of READER_NGRAM words the source has too).
@@ -45,9 +46,9 @@ def _head(words: list[dict], turn: range, n: int) -> str:
 
 
 def reader_turns(words: list[dict], turns: list[range], source: Optional[str]) -> set[int]:
-    """Indices of the turns (not the Rav's) that read the lesson's source aloud: the turns of the voice that
+    """Indices of the turns (not a teacher's) that read the lesson's source aloud: the turns of the voice that
     announces the reading; if none does, by the source text"""
-    others = [(t, turn) for t, turn in enumerate(turns) if turn_speaker(words, turn) not in (MODEL_SPEAKER, None)]
+    others = [(t, turn) for t, turn in enumerate(turns) if turn_speaker(words, turn) not in (*MODEL_SPEAKERS, None)]
     readers = {turn_speaker(words, turn) for _, turn in others if READER_CUE_RE.search(_head(words, turn, READER_CUE_WORDS))}
     by_voice = {t for t, turn in others if turn_speaker(words, turn) in readers and len(turn) >= READER_MIN_WORDS
                 and not QUESTION_RE.search(_head(words, turn, QUESTION_WORDS))}
@@ -100,7 +101,7 @@ def _source_turns(words: list[dict], turns: list[range], source: str) -> set[int
     grams = source_grams(source)
     out = set()
     for t, turn in enumerate(turns):
-        if turn_speaker(words, turn) in (MODEL_SPEAKER, None):
+        if turn_speaker(words, turn) in (*MODEL_SPEAKERS, None):
             continue
         tk = [k for k in (norm(words[i]["word"]) for i in turn) if k]
         if len(tk) < READER_MIN_WORDS:
@@ -133,12 +134,13 @@ def turn_speaker(words: list[dict], turn: range) -> Optional[str]:
     return next((words[i]["speaker"] for i in turn if words[i].get("speaker") is not None), None)
 
 
-def model_text(words: list[dict], turns: list[range], speaker: str = MODEL_SPEAKER) -> tuple[str, list[int], list[int]]:
-    """The text the paragraphing model gets: all turns of `speaker` joined by spaces.
+def model_text(words: list[dict], turns: list[range],
+               speakers: tuple[str, ...] = MODEL_SPEAKERS) -> tuple[str, list[int], list[int]]:
+    """The text the paragraphing model gets: all turns of `speakers` joined by spaces.
     Returns (text, word index of each token in order, char offset of each of those words in text)"""
     index, offsets, parts, pos = [], [], [], 0
     for turn in turns:
-        if turn_speaker(words, turn) != speaker:
+        if turn_speaker(words, turn) not in speakers:
             continue
         for i in turn:
             token = " ".join(words[i]["word"].split())
