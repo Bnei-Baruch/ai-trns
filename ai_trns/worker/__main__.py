@@ -179,7 +179,7 @@ def diarize(client: Client, models: Models, job: dict, job_dir: str, wav_file: s
 
 
 def add_paragraphs(doc: dict) -> None:
-    """The Rav's paragraph starts from the paragraphing service into the diarization document
+    """The teachers' (Rav, Rabash) paragraph starts from the paragraphing service into the diarization document
     (ai_trns.paragraphs); if the service cannot be used, the reason goes to its stats and the job still succeeds"""
     from ..paragraphs import build, client
     stats = doc.setdefault("stats", {})
