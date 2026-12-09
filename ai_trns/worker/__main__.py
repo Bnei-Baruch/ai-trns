@@ -168,6 +168,10 @@ def diarize(client: Client, models: Models, job: dict, job_dir: str, wav_file: s
         should_cancel=beat.cancelled.is_set)
     if window:
         clip.shift_diarize_doc(doc, window[0])
+    if params.get("recorded") is not None:
+        from ..diarize import hosts
+        found = hosts.mark(doc, hosts.parse_spans(params["recorded"]))
+        log.info("hosts outside the recording: %s", found)
     if params.get("paragraphs"):
         beat.update("paragraphs", CONVERT_SHARE + share)
         add_paragraphs(doc)

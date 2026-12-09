@@ -16,14 +16,16 @@ forced alignment, each word given a speaker. It sends back the diarization docum
       "words": [{"word", "start", "end", "speaker", "cue"}],
       "regions": {"Rav": [{"start", "end", "similarity"}]},   # where his voice is by time (regions.py); its words
                                                               # are his whatever their cluster
+      "recorded": [[start, end]],   # only with the job's `recorded`: where it plays an earlier lesson (hosts.py)
       "stats": {"speakers", "named", "mixed_cues", "vad_fallback_cues",
+                "hosts": [{"speaker": "Host1", "voice": "SPEAKER_NN", "seconds"}],   # with `recorded`
                 "region_words": int,                     # words given a speaker by its regions, not its cluster
                 "seconds": {"audio", "speakers", "samples", "align", "paragraphs"},   # of each stage
                 "voices": [{"speaker", "similarity", "named", "next", "uncertain"}],     # mapping.voice_report
                 "uncertain_voices": int}   # > 0: the speakers' names are worth a look
     }
 
-speaker: a known speaker's name ("Rav") or SPEAKER_NN, None only when no speech was found;
+speaker: a known speaker's name ("Rav"), a host (Host1 / Host2, hosts.py) or SPEAKER_NN, None only when no speech was found;
 cue: 0-based index of the word's cue in the input SRT.
 
 CPU part (API, labels.py / resegment.py): the input SRT labeled and split at speaker changes,

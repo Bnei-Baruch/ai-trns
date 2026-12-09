@@ -14,6 +14,8 @@ MODEL_SPEAKERS = ("Rav", "Rabash")
 # Measured on 3 lessons against edited transcripts (TASK-speakers-paragraphs.md): the announcement alone
 # found the reader in all 3, the LIKUTIM of a lesson is sometimes another part's
 READER = "Reader"
+# never the reader either, though they read too (ai_trns.diarize.hosts)
+HOSTS = ("Host1", "Host2")
 READER_NGRAM = 4
 READER_SHARE = 0.5
 READER_MIN_WORDS = 8
@@ -48,7 +50,8 @@ def _head(words: list[dict], turn: range, n: int) -> str:
 def reader_turns(words: list[dict], turns: list[range], source: Optional[str]) -> set[int]:
     """Indices of the turns (not a teacher's) that read the lesson's source aloud: the turns of the voice that
     announces the reading; if none does, by the source text"""
-    others = [(t, turn) for t, turn in enumerate(turns) if turn_speaker(words, turn) not in (*MODEL_SPEAKERS, None)]
+    others = [(t, turn) for t, turn in enumerate(turns)
+              if turn_speaker(words, turn) not in (*MODEL_SPEAKERS, *HOSTS, None)]
     readers = {turn_speaker(words, turn) for _, turn in others if READER_CUE_RE.search(_head(words, turn, READER_CUE_WORDS))}
     by_voice = {t for t, turn in others if turn_speaker(words, turn) in readers and len(turn) >= READER_MIN_WORDS
                 and not QUESTION_RE.search(_head(words, turn, QUESTION_WORDS))}
@@ -101,7 +104,7 @@ def _source_turns(words: list[dict], turns: list[range], source: str) -> set[int
     grams = source_grams(source)
     out = set()
     for t, turn in enumerate(turns):
-        if turn_speaker(words, turn) in (*MODEL_SPEAKERS, None):
+        if turn_speaker(words, turn) in (*MODEL_SPEAKERS, *HOSTS, None):
             continue
         tk = [k for k in (norm(words[i]["word"]) for i in turn) if k]
         if len(tk) < READER_MIN_WORDS:
@@ -231,10 +234,11 @@ def paragraphs(doc: dict, source: Optional[str] = None) -> dict:
     if (doc.get("stats") or {}).get("paragraphs_error"):
         stats["paragraphs_error"] = doc["stats"]["paragraphs_error"]
     # how sure the speakers' names are (ai_trns.diarize.mapping.voice_report)
-    for key in ("voices", "uncertain_voices"):
+    for key in ("voices", "uncertain_voices", "hosts"):
         if key in (doc.get("stats") or {}):
             stats[key] = doc["stats"][key]
     result = {"paragraphs": out, "stats": stats}
-    if doc.get("regions"):
-        result["regions"] = doc["regions"]
+    for key in ("regions", "recorded"):
+        if doc.get(key) is not None:
+            result[key] = doc[key]
     return result
