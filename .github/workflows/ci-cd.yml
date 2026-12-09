@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       force:
-        description: "Deploy even while a job is running (a live broadcast is cut, other jobs are retried)"
+        description: "Deploy even while a job is running (running jobs are retried)"
         type: boolean
         default: false
 
@@ -46,7 +46,7 @@ jobs:
     env:
       HOST: deploy
       APP: /home/ai-trns/app
-      SERVICES: ai-trns-api ai-trns-worker ai-trns-diarize-worker ai-trns-live-worker
+      SERVICES: ai-trns-api ai-trns-worker ai-trns-diarize-worker
     steps:
       - uses: actions/checkout@v7
 

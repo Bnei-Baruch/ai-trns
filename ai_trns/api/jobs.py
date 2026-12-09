@@ -13,8 +13,8 @@ QUEUED, RUNNING, DONE, ERROR, CANCELLED = "queued", "running", "done", "error", 
 FINAL = (DONE, ERROR, CANCELLED)
 
 # Worker engines; a job's engine follows from its kind (params["kind"], "transcribe" if absent)
-TRANSCRIBE, DIARIZE, LIVE = "transcribe", "diarize", "live"
-KIND_ENGINES = {"transcribe": TRANSCRIBE, "diarize": DIARIZE, "live": LIVE}
+TRANSCRIBE, DIARIZE = "transcribe", "diarize"
+KIND_ENGINES = {"transcribe": TRANSCRIBE, "diarize": DIARIZE}
 
 
 def kind_of(params: dict) -> str:

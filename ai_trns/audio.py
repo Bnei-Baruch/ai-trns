@@ -17,14 +17,6 @@ def host_allowed(host: str, allowed_hosts: list) -> bool:
     return any(host == h or (h.startswith(".") and host.endswith(h)) for h in allowed_hosts)
 
 
-LIVE_EXTENSIONS = (".m3u8", ".mpd", ".sdp")
-
-
-def is_live(source: str) -> bool:
-    """A stream that comes at its own pace (HLS, DASH, RTP), as opposed to a recording"""
-    return urlparse(source).path.lower().endswith(LIVE_EXTENSIONS)
-
-
 def check_url(url: str, allowed_hosts: list):
     """Empty allowed_hosts = any host"""
     parsed = urlparse(url)
