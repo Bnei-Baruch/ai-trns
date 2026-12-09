@@ -5,7 +5,6 @@ What a job makes of its worker's document, by kind (ai_trns.api.jobs.kind_of). C
     transcribe  transcribe   -                        txt, srt, json
     diarize     diarize      cues.json, sample<i>.*,  srt, json, paragraphs
                              source.txt | sources.json
-    live        live         -                        srt, txt, json
 
 json is always the worker's document as is: a words document (ai_trns.words) from the
 transcribe engine, a diarization document (ai_trns.diarize) from the diarize one.
@@ -28,7 +27,6 @@ MEDIA_TYPES = {"txt": "text/plain; charset=utf-8", "srt": "application/x-subrip;
 FORMATS = {
     "transcribe": ("txt", "srt", "json"),
     "diarize": ("srt", "json", "paragraphs"),
-    "live": ("srt", "txt", "json"),
 }
 # Counters a finished job keeps ("stats" in the job view, X-<Kind>-* headers of its result)
 STATS = {

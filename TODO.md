@@ -23,18 +23,10 @@
 ### Воркер на `stt`
 - [ ] Связь `stt → API`: открыть порт `stt → ai-tools`, или через Angie, или push от API.
 
-### Live: потоковая транскрипция
-- [ ] Потоковая транскрипция трансляций (текст с задержкой в секунды). План, вопросы и шаги —
-      [TASK-live-transcription.md](TASK-live-transcription.md). Источник — WebRTC через Janus, звук
-      на воркер через `rtp_forward`. Сначала узнать: хост и версия Janus, плагин и комната, `admin_key`,
-      проходит ли UDP Janus → GPU-хост; кто смотрит результат, задержка, GPU.
-- [ ] Настроить Google Cloud (`ai-tools-512410`) — по шагам со ссылками в [docs/GOOGLE-SETUP.md](docs/GOOGLE-SETUP.md):
-  - [ ] Включены Docs / Drive / Picker API; scope только `drive.file`; Branding заполнен; Audience — Publish app.
-  - [ ] Окно выбора документа: «API key invalid» — проверить ограничения ключа (раздел 4).
-  - [ ] Search Console → Verify `https://<ai-tools>/`, через 24 ч — снова проверка бренда.
-  - [ ] Запись с сервера: аккаунт (service account + папка на общем диске или authorized_user) → JSON на `ai-tools`,
-        `AI_TRNS_GOOGLE_*` в `ai-trns-api.env`.
-- [ ] Проверить страницу `/live` под пользователем (токен Keycloak, SSE через Angie, hls.js-плеер, Google Doc).
+### Live убран (2026-12-09, ветка `remove-live`)
+- [ ] На `ai-tools` после деплоя: `systemctl disable --now ai-trns-live-worker`, удалить unit, `ai-trns-live-worker.env`,
+      `/home/ai-trns/work-live`; из `ai-trns-api.env` — `AI_TRNS_GOOGLE_*` и файл ключа Google.
+- [ ] Клиент `../ai-tools`: убрать страницу `/live` (`תמלול חי`) — API `/live` больше нет.
 
 ### Спикеры и абзацы (`TASK-speakers-paragraphs.md`)
 - [ ] Включить `AI_TRNS_PARAGRAPHS_MIN_WORDS=40` на `ai-tools` вместе с деплоем ветки (абзацев 510 вместо 778 при 416 у редактора).
@@ -47,7 +39,6 @@
 - [ ] Решить про `AI_TRNS_DIARIZE_STEP=0.2`: минус ~45 с на часовой урок ценой одного пункта точности у студентов.
 - [ ] Память GPU на `stt`: сессия mdb-lora заметила, что после выгрузки модели по простою процесс сервиса
       продолжал держать 2,1 ГБ. Проверить на `stt` (из этой сессии доступа не было).
-- [ ] Live: метки и абзацы (шаг 2) — не начато, план и препятствия в TASK-файле.
 
 ### Качество и скорость диаризации — `TASK-diarization-quality.md`
 - [ ] Задеплоить `diarize-timed-words` (Рабаш + готовые слова), проверить Рабаша, затем пункты задачи.

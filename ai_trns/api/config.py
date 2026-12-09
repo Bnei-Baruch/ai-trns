@@ -45,14 +45,6 @@ SOURCES_CACHE_DIR = os.environ.get("AI_TRNS_SOURCES_CACHE_DIR", "")
 SOURCES_CACHE_MB = float(os.environ.get("AI_TRNS_SOURCES_CACHE_MB", "50"))
 SOURCES_CACHE_DAYS = float(os.environ.get("AI_TRNS_SOURCES_CACHE_DAYS", "30"))
 
-# Live text into a Google Doc the server creates per live job (ai_trns.api.gdoc): the account's JSON
-# (a service account's key or an authorized_user); empty = off. The folder to create docs in (a service
-# account needs one in a shared drive); the role anyone with the link gets ("reader", "commenter",
-# "writer"; empty: only who the folder is shared with)
-GOOGLE_CREDENTIALS = os.environ.get("AI_TRNS_GOOGLE_CREDENTIALS", "")
-GOOGLE_FOLDER = os.environ.get("AI_TRNS_GOOGLE_FOLDER", "")
-GOOGLE_DOC_ROLE = os.environ.get("AI_TRNS_GOOGLE_DOC_ROLE", "")
-
 # Semantic search (ai_trns.api.semantic): service keys only; proxies to the embeddings service
 # (ai_trns.embeddings.service) and, read-only, to Qdrant on the GPU host. Empty URL = that proxy is off (503)
 EMBEDDINGS_URL = os.environ.get("AI_TRNS_EMBEDDINGS_URL", "").rstrip("/")

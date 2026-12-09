@@ -45,10 +45,6 @@ ai-trns/
     diarize/               спикеры: engine.py — движок воркера (pyannote, MMS-CTC); srt, mapping,
                            resegment, labels — без моделей
     audio.py               ffprobe / ffmpeg: длительность, конвертация, декодирование в массив
-    live/                  потоковое распознавание (движок воркера live): stream.py — LocalAgreement поверх
-                           Whisper; source.py — ffmpeg (.sdp / URL / файл) → PCM; engine.py — источник → события;
-                           hub.py — события для слушателей (SSE, только stdlib: его импортирует API);
-                           python -m ai_trns.live — проба без API, --serve — демо-страница (demo.py, demo.html)
     transcriber.py         модель faster-whisper + профили декодирования → документ со словами
     api/                   API-сервер (FastAPI), без GPU
       app.py               эндпоинты клиентов и воркеров
@@ -56,7 +52,6 @@ ai-trns/
       jobs.py              хранилище задач (SQLite): очередь, аренда, истечение, TTL
       review.py            проверка качества STT людьми (/review/*, перенесено из stt-api)
       diarize.py           /diarize (перенесено из stt-api): создаёт задачи
-      live.py              /live: задача вида live, её события по SSE, стоп (TASK-live-transcription.md)
       semantic.py          /v1/embeddings и /qdrant/* (только чтение): прокси на stt для сервисов (TASK-embeddings.md)
       results.py           виды задач: форматы результата и их рендер, счётчики
       submit.py            создание задачи из файла / URL и входов вида задачи
@@ -306,9 +301,9 @@ Ubuntu 24.04, 12 ядер, 15 ГБ RAM, RTX 2080 8 ГБ (Turing), драйвер
 | Временные файлы воркера | `/home/ai-trns/work` |
 | Настройки (ключи внутри, права 600) | `/home/ai-trns/ai-trns-api.env`, `/home/ai-trns/ai-trns-worker.env` |
 | API | systemd `ai-trns-api`, порт **8766** на всех интерфейсах |
-| Воркеры | systemd `ai-trns-worker` (`ai-tools-gpu0`, transcribe), `ai-trns-live-worker` (`ai-tools-live0`, live), `ai-trns-diarize-worker` (`ai-tools-diarize0`, diarize); env-файлы рядом, API по `http://127.0.0.1:8766` |
-| Память GPU (8 ГБ) | live 1,8 ГБ, transcribe 2,1 ГБ, diarize 4,1 ГБ. `AI_TRNS_MIN_FREE_GPU_MB`: transcribe 4000, diarize 6200 — live всегда помещается, diarize во время трансляции ждёт. Воркер с `AI_TRNS_MIN_FREE_GPU_MB`, которому нечего взять, выгружает модель сразу, если в очереди есть чужие задания (заголовок `X-Jobs-Waiting` в ответе на lease), а не через `AI_TRNS_IDLE_UNLOAD_S`: diarize после транскрипции не ждёт минуту |
-| Логи | `journalctl -u ai-trns-api -u ai-trns-worker -u ai-trns-live-worker -u ai-trns-diarize-worker` |
+| Воркеры | systemd `ai-trns-worker` (`ai-tools-gpu0`, transcribe), `ai-trns-diarize-worker` (`ai-tools-diarize0`, diarize); env-файлы рядом, API по `http://127.0.0.1:8766` |
+| Память GPU (8 ГБ) | transcribe 2,1 ГБ, diarize 4,1 ГБ. `AI_TRNS_MIN_FREE_GPU_MB`: transcribe 4000, diarize 6200 (значения остались со времён live-воркера, можно пересмотреть). Воркер с `AI_TRNS_MIN_FREE_GPU_MB`, которому нечего взять, выгружает модель сразу, если в очереди есть чужие задания (заголовок `X-Jobs-Waiting` в ответе на lease), а не через `AI_TRNS_IDLE_UNLOAD_S`: diarize после транскрипции не ждёт минуту |
+| Логи | `journalctl -u ai-trns-api -u ai-trns-worker -u ai-trns-diarize-worker` |
 | Журнал запросов | `/home/ai-trns/logs/requests.log` (`AI_TRNS_LOG_DIR`): каждый запрос к API строкой JSON, новый файл в полночь, 7 дней (`AI_TRNS_LOG_DAYS`) |
 
 Там же работает `ollama` (`bge-m3`) — тоже использует GPU, по запросу. exec-api (порт 8081, `/home/amnonbb/trns`)
@@ -366,6 +361,6 @@ Rocky Linux 9.5 (glibc 2.34), RTX 3070 8 ГБ, 15 ГБ RAM, CUDA 13.1.
 | Код whisper_trainer не копировать, а вызывать | Их декодер активно развивается, и их оценка качества должна видеть ровно прод-код. Копия разошлась бы |
 | diarize — отдельный движок, SRT на API | pyannote и MMS тяжёлые и нужны не на каждом GPU; документ со словами и спикерами позволяет перестроить SRT без GPU |
 | HTTP-клиент воркера только на stdlib | Воркер можно запустить внутри locked-окружения whisper_trainer, не добавляя туда пакеты |
-| Модель выгружается при простое | GPU 8 ГБ делят воркеры ai-trns (live, transcribe, diarize) и ollama. Загрузка занимает около 1 с |
+| Модель выгружается при простое | GPU 8 ГБ делят воркеры ai-trns (transcribe, diarize) и ollama. Загрузка занимает около 1 с |
 | Одна задача на GPU | Две задачи на одном GPU не ускоряют работу: узкое место — CPU |
 | Пакет `ai_trns/` внутри репо | Запуск `python -m ai_trns.api` и `python -m ai_trns.worker` из любой папки, нет конфликтов имён (`config`, `audio`) |
