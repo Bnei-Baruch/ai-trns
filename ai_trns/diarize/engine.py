@@ -32,6 +32,9 @@ AUDIO_EXTS = {".wav", ".mp3", ".m4a", ".flac", ".ogg", ".opus", ".aac"}
 PIPELINE = "pyannote/speaker-diarization-community-1"
 # min cosine similarity sample <-> cluster to name the cluster
 MATCH_THRESHOLD = 0.5
+# ... for these speakers instead (AI_TRNS_SPEAKER_THRESHOLDS overrides). Rabash: his recordings score >= 0.65 with
+# samples of both his old and recent recordings, other voices in the Rav's lessons up to ~0.6 (TASK-diarization-quality)
+SPEAKER_THRESHOLDS = {"Rabash": 0.65}
 # a speaker already matched also names every other cluster most similar to it at or above this
 # (mapping.match_samples); None = one cluster per speaker
 MATCH_EXTRA_THRESHOLD = None
@@ -122,7 +125,7 @@ class Diarizer:
 
     def __init__(self, speakers_dir: str, device: str = "cuda", pipeline: str = PIPELINE,
                  hf_token: Optional[str] = None, extra_threshold: Optional[float] = MATCH_EXTRA_THRESHOLD,
-                 step: Optional[float] = None):
+                 step: Optional[float] = None, speaker_thresholds: Optional[dict] = None):
         import torch
         import torchaudio
         import uroman
@@ -131,6 +134,7 @@ class Diarizer:
         self.torch = torch
         self.speakers_dir = speakers_dir
         self.extra_threshold = extra_threshold
+        self.speaker_thresholds = {**SPEAKER_THRESHOLDS, **(speaker_thresholds or {})}
         self.device = torch.device(device if device == "cpu" or torch.cuda.is_available() else "cpu")
         try:
             self.pipeline = Pipeline.from_pretrained(pipeline, token=hf_token)  # pyannote >= 4
@@ -224,9 +228,10 @@ class Diarizer:
         sim = mapping.cosine_similarity(sample_embs, centroids) if names else np.zeros((0, len(labels)))
         speakers, sim = mapping.best_per_speaker(names, sim)
         log.info("speaker/cluster similarity (%s): %s", speakers, np.round(sim, 3).tolist())
-        matched = mapping.match_samples(sim, MATCH_THRESHOLD, self.extra_threshold)
+        thr = [self.speaker_thresholds.get(s, MATCH_THRESHOLD) for s in speakers]
+        matched = mapping.match_samples(sim, thr, self.extra_threshold)
         return {labels[c]: speakers[s] for c, s in matched.items()}, \
-            mapping.voice_report(speakers, sim, matched, MATCH_THRESHOLD)
+            mapping.voice_report(speakers, sim, matched, thr)
 
     # --- word timings
 

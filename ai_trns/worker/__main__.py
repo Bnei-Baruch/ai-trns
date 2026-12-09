@@ -54,7 +54,7 @@ class Models:
         from ..diarize.engine import Diarizer
         return self._load(DIARIZE, lambda: Diarizer(config.SPEAKERS_DIR, config.DEVICE, config.DIARIZE_PIPELINE,
                                                     config.HF_TOKEN, config.DIARIZE_EXTRA_THRESHOLD,
-                                                    config.DIARIZE_STEP))
+                                                    config.DIARIZE_STEP, config.SPEAKER_THRESHOLDS))
 
     def unload_if_idle(self):
         if self.loaded and time.time() - self.last_used > config.IDLE_UNLOAD_S:

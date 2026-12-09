@@ -22,6 +22,9 @@ HF_TOKEN = os.environ.get("HF_TOKEN") or os.environ.get("HUGGINGFACE_TOKEN")
 # pyannote into several clusters); unset = one cluster per speaker (ai_trns.diarize.mapping.match_samples)
 DIARIZE_EXTRA_THRESHOLD = float(os.environ["AI_TRNS_DIARIZE_EXTRA_THRESHOLD"]) \
     if os.environ.get("AI_TRNS_DIARIZE_EXTRA_THRESHOLD", "").strip() else None
+# Per-speaker naming thresholds, "Name=0.65,Other=0.55", over the built-in ones (ai_trns.diarize.engine.SPEAKER_THRESHOLDS;
+# the rest: MATCH_THRESHOLD 0.5)
+SPEAKER_THRESHOLDS = {k.strip(): float(v) for k, v in (x.split("=", 1) for x in _list("AI_TRNS_SPEAKER_THRESHOLDS"))}
 # pyannote's segmentation step as a share of its window; unset = the pipeline's own (0.1). 0.2 halves pyannote's
 # time (ai_trns.diarize.engine.Diarizer._set_step; measured in TASK-speakers-paragraphs.md)
 DIARIZE_STEP = float(os.environ["AI_TRNS_DIARIZE_STEP"]) if os.environ.get("AI_TRNS_DIARIZE_STEP", "").strip() else None

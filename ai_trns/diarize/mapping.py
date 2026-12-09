@@ -124,10 +124,16 @@ def split_cue(cue: dict, words: list[dict], turns: list[tuple], min_piece_words:
     return pieces
 
 
-def match_samples(similarity: np.ndarray, threshold: float,
+def thresholds(threshold, n: int) -> np.ndarray:
+    """One threshold per sample row: a float for all, or a sequence of n"""
+    return np.broadcast_to(np.asarray(threshold, dtype=float), (n,))
+
+
+def match_samples(similarity: np.ndarray, threshold,
                   extra_threshold: Optional[float] = None) -> dict[int, int]:
     """similarity: [n_samples, n_clusters] cosine similarities. One-to-one
-    assignment maximizing total similarity; pairs below threshold dropped.
+    assignment maximizing total similarity; pairs below threshold dropped
+    (threshold: a float, or one per sample row).
     extra_threshold (None = off): then every cluster left unassigned goes to
     its most similar sample too, if that sample got a cluster of its own and
     the similarity is at least extra_threshold -- one voice that diarization
@@ -135,8 +141,9 @@ def match_samples(similarity: np.ndarray, threshold: float,
     Returns {cluster_idx: sample_idx}."""
     if similarity.size == 0:
         return {}
+    thr = thresholds(threshold, similarity.shape[0])
     rows, cols = linear_sum_assignment(-similarity)
-    matched = {int(c): int(r) for r, c in zip(rows, cols) if similarity[r, c] >= threshold}
+    matched = {int(c): int(r) for r, c in zip(rows, cols) if similarity[r, c] >= thr[r]}
     if extra_threshold is None:
         return matched
     named = set(matched.values())
@@ -149,14 +156,17 @@ def match_samples(similarity: np.ndarray, threshold: float,
     return matched
 
 
-def voice_report(speakers: list[str], similarity: np.ndarray, matched: dict[int, int], threshold: float,
+def voice_report(speakers: list[str], similarity: np.ndarray, matched: dict[int, int], threshold,
                  margin: float = 0.1) -> list[dict]:
     """How sure the naming is, per speaker with voice samples: [{"speaker", "similarity": of its cluster (the
     closest one if none was named), "named", "next": the closest cluster of nobody else, "uncertain"}].
     Uncertain: named or not by less than margin, or another cluster would pass the threshold too (one voice
-    that diarization split in two: the other half stays anonymous). matched: match_samples' answer"""
+    that diarization split in two: the other half stays anonymous). matched: match_samples' answer;
+    threshold: a float, or one per speaker"""
     report = []
+    thr = thresholds(threshold, len(speakers))
     for s, name in enumerate(speakers):
+        threshold = thr[s]
         row = similarity[s]
         if not row.size:
             continue
