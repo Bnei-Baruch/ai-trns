@@ -60,8 +60,9 @@ def test_the_engine_keeps_the_times_of_timed_words(monkeypatch):
     d.pipeline_name = "fake"
     d.torch = type("T", (), {"from_numpy": staticmethod(lambda a: a)})
     monkeypatch.setattr(engine.audio, "load_pcm", lambda path: np.zeros(engine.SR * 4, dtype=np.float32))
-    d._diarize = lambda waveform, kwargs, hook: ([(0.0, 2.0, "A"), (2.0, 4.0, "B")], ["A", "B"], None)
-    d._name_clusters = lambda labels, centroids, samples: ({"A": "Rav"}, [])
+    d._diarize = lambda waveform, kwargs, hook: ([(0.0, 2.0, "A"), (2.0, 4.0, "B")], ["A", "B"], None, None)
+    d._all_samples = lambda samples: ([], np.zeros((0, 0)))
+    d._name_clusters = lambda labels, centroids, names, embs: ({"A": "Rav"}, [])
 
     def no_ctc(*a):
         raise AssertionError("timed words are not aligned again")

@@ -14,7 +14,10 @@ forced alignment, each word given a speaker. It sends back the diarization docum
       "language": "he" | ...,
       "model": str,                              # pyannote pipeline
       "words": [{"word", "start", "end", "speaker", "cue"}],
+      "regions": {"Rav": [{"start", "end", "similarity"}]},   # where his voice is by time (regions.py); its words
+                                                              # are his whatever their cluster
       "stats": {"speakers", "named", "mixed_cues", "vad_fallback_cues",
+                "region_words": int,                     # words given a speaker by its regions, not its cluster
                 "seconds": {"audio", "speakers", "samples", "align", "paragraphs"},   # of each stage
                 "voices": [{"speaker", "similarity", "named", "next", "uncertain"}],     # mapping.voice_report
                 "uncertain_voices": int}   # > 0: the speakers' names are worth a look

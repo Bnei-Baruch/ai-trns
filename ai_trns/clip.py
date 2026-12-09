@@ -98,6 +98,10 @@ def shift_diarize_doc(doc: dict, start: float) -> dict:
     for w in doc.get("words", []):
         w["start"] = round(w["start"] + start, 3)
         w["end"] = round(w["end"] + start, 3)
+    for found in (doc.get("regions") or {}).values():
+        for r in found:
+            r["start"] = round(r["start"] + start, 1)
+            r["end"] = round(r["end"] + start, 1)
     doc["duration_s"] = round(doc["duration_s"] + start, 3)
     return doc
 

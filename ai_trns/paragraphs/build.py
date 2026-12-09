@@ -234,4 +234,7 @@ def paragraphs(doc: dict, source: Optional[str] = None) -> dict:
     for key in ("voices", "uncertain_voices"):
         if key in (doc.get("stats") or {}):
             stats[key] = doc["stats"][key]
-    return {"paragraphs": out, "stats": stats}
+    result = {"paragraphs": out, "stats": stats}
+    if doc.get("regions"):
+        result["regions"] = doc["regions"]
+    return result

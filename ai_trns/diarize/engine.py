@@ -12,6 +12,8 @@ tadiff/transcribe/ctc_align.py): audio + cues -> diarization document (ai_trns.d
    its words already timed (the job's input was words, ai_trns.diarize.timed) keeps their times: no CTC.
 4. A cue one speaker dominates gives all its words that speaker; a mixed one labels its words
    by speaker run (mapping.word_runs).
+5. Regions of the Rav by time, not by cluster (regions.py): pyannote's own per-chunk embeddings against his samples;
+   a word inside one is his whatever its cluster (his recorded inserts in lessons he does not give live).
 
 Needs requirements-diarize.txt and a HuggingFace token with access to the pyannote pipeline.
 """
@@ -23,7 +25,7 @@ from typing import Callable, Optional
 import numpy as np
 
 from .. import audio
-from . import KIND, VERSION, mapping
+from . import KIND, VERSION, mapping, regions
 
 log = logging.getLogger("ai-trns.diarize")
 
@@ -169,10 +171,19 @@ class Diarizer:
         inference.step = step * inference.duration
         log.info("segmentation step %.2f of the window (%.1f s)", step, inference.step)
 
-    def _diarize(self, waveform, speaker_kwargs: dict, hook):
-        """-> (turns, cluster_labels, centroids) where centroids[i] belongs to cluster_labels[i]"""
+    def _diarize(self, waveform, speaker_kwargs: dict, progress_hook):
+        """-> (turns, cluster_labels, centroids, chunks) where centroids[i] belongs to cluster_labels[i]; chunks: the
+        pipeline's segmentation and per-chunk speaker embeddings (for regions.curve), None if it gave none"""
         import pyannote.audio
         file = {"waveform": waveform[None], "sample_rate": SR}
+        artifacts = {}
+
+        def hook(step, artifact, file=None, total=None, completed=None):
+            # a step's result comes with completed=None
+            if artifact is not None and completed is None and step in ("segmentation", "embeddings"):
+                artifacts[step] = artifact
+            progress_hook(step, artifact, file=file, total=total, completed=completed)
+
         if int(pyannote.audio.__version__.split(".")[0]) >= 4:
             out = self.pipeline(file, hook=hook, **speaker_kwargs)
             annotation, exclusive, centroids = out.speaker_diarization, out.exclusive_speaker_diarization, out.speaker_embeddings
@@ -180,7 +191,19 @@ class Diarizer:
             annotation, centroids = self.pipeline(file, return_embeddings=True, hook=hook, **speaker_kwargs)
             exclusive = annotation
         turns = sorted((seg.start, seg.end, label) for seg, _, label in exclusive.itertracks(yield_label=True))
-        return turns, list(annotation.labels()), centroids
+        return turns, list(annotation.labels()), centroids, self._chunks(artifacts)
+
+    @staticmethod
+    def _chunks(artifacts: dict) -> Optional[dict]:
+        seg, emb = artifacts.get("segmentation"), artifacts.get("embeddings")
+        window = getattr(seg, "sliding_window", None)
+        data = getattr(seg, "data", None)
+        if window is None or data is None or emb is None or np.ndim(data) != 3 or np.ndim(emb) != 3 \
+                or len(data) != len(emb):
+            log.warning("pyannote gave no per-chunk embeddings: no speaker regions")
+            return None
+        return {"segmentation": np.asarray(data), "embeddings": np.asarray(emb), "start": window.start,
+                "step": window.step, "duration": window.duration}
 
     def _embed_sample(self, path: str) -> np.ndarray:
         """Mean speaker embedding of a voice sample, embedded in SAMPLE_CHUNK_S pieces"""
@@ -215,16 +238,21 @@ class Diarizer:
             embs.append(emb)
         return names, np.stack(embs) if embs else np.zeros((0, 0))
 
-    def _name_clusters(self, labels: list, centroids, samples: list[tuple[str, str]]) -> tuple[dict, list]:
-        """({cluster: name} for the clusters matched to a voice sample, how sure it is: mapping.voice_report)"""
+    def _all_samples(self, samples: list[tuple[str, str]]) -> tuple[list[str], np.ndarray]:
+        """The job's samples on top of the built-in ones (a same name replaces them), embedded: (names, [n, d])"""
         builtin = builtin_samples(self.speakers_dir)
         requested = {name for name, _ in samples}
         all_samples = [s for s in builtin if s[0] not in requested] + list(samples)
-        if not all_samples or not labels:
+        if not all_samples:
+            return [], np.zeros((0, 0))
+        return self._sample_embeddings(all_samples, {p for _, p in builtin})
+
+    def _name_clusters(self, labels: list, centroids, names: list[str], sample_embs) -> tuple[dict, list]:
+        """({cluster: name} for the clusters matched to a voice sample, how sure it is: mapping.voice_report)"""
+        if not names or not labels:
             return {}, []
         if centroids is None:
             raise ValueError("this diarization pipeline returns no speaker embeddings; samples unsupported")
-        names, sample_embs = self._sample_embeddings(all_samples, {p for _, p in builtin})
         sim = mapping.cosine_similarity(sample_embs, centroids) if names else np.zeros((0, len(labels)))
         speakers, sim = mapping.best_per_speaker(names, sim)
         log.info("speaker/cluster similarity (%s): %s", speakers, np.round(sim, 3).tolist())
@@ -232,6 +260,19 @@ class Diarizer:
         matched = mapping.match_samples(sim, thr, self.extra_threshold)
         return {labels[c]: speakers[s] for c, s in matched.items()}, \
             mapping.voice_report(speakers, sim, matched, thr)
+
+    @staticmethod
+    def _curves(chunks: Optional[dict], names: list[str], sample_embs, duration: float) -> dict:
+        """{speaker: regions.curve} for the regions.SPEAKERS that have samples"""
+        if chunks is None:
+            return {}
+        out = {}
+        for speaker in regions.SPEAKERS:
+            rows = [i for i, n in enumerate(names) if n == speaker]
+            if rows:
+                out[speaker] = regions.curve(chunks["segmentation"], chunks["embeddings"], sample_embs[rows],
+                                             chunks["start"], chunks["step"], chunks["duration"], duration)
+        return out
 
     # --- word timings
 
@@ -313,10 +354,13 @@ class Diarizer:
         waveform = self.torch.from_numpy(pcm.copy())
         lap("audio")
         speaker_kwargs = {k: v for k, v in (speakers or {}).items() if v is not None}
-        turns, labels, centroids = self._diarize(waveform, speaker_kwargs, hook)
+        turns, labels, centroids, chunks = self._diarize(waveform, speaker_kwargs, hook)
         log.info("diarized: %d turns, %d clusters", len(turns), len(labels))
         lap("speakers")
-        named, voices = self._name_clusters(labels, centroids, samples)
+        sample_names, sample_embs = self._all_samples(samples)
+        named, voices = self._name_clusters(labels, centroids, sample_names, sample_embs)
+        curves = self._curves(chunks, sample_names, sample_embs, len(pcm) / SR)
+        found = {s: regions.find(c) for s, c in curves.items()}
         lap("samples")
 
         lang_code = UROMAN_LANGS.get(lang, "heb")
@@ -346,6 +390,15 @@ class Diarizer:
         lap("align")
 
         names = mapping.speaker_names([c for _, c, _ in labeled if c is not None], named)
+        speaker_of = [names.get(c) for _, c, _ in labeled]
+        relabeled = 0
+        for s, found_s in found.items():
+            for i, (w, _, _) in enumerate(labeled):
+                if speaker_of[i] != s and regions.owns(curves[s], found_s, w["start"], w["end"]):
+                    speaker_of[i] = s
+                    relabeled += 1
+        if found:
+            log.info("speaker regions: %s; %d words relabeled", {s: len(f) for s, f in found.items()}, relabeled)
         return {
             "version": VERSION,
             "kind": KIND,
@@ -353,8 +406,9 @@ class Diarizer:
             "language": lang,
             "model": self.pipeline_name,
             "words": [{"word": w["word"], "start": round(w["start"], 3), "end": round(w["end"], 3),
-                       "speaker": names.get(c), "cue": cue_idx} for w, c, cue_idx in labeled],
-            "stats": {"speakers": len(set(names.values())), "named": len(named),
+                       "speaker": speaker, "cue": cue_idx} for (w, c, cue_idx), speaker in zip(labeled, speaker_of)],
+            "regions": {s: regions.summary(curves[s], f) for s, f in found.items()},
+            "stats": {"speakers": len(set(names.values())), "named": len(named), "region_words": relabeled,
                       "mixed_cues": mixed_cues, "vad_fallback_cues": fallback, "timed_cues": timed,
                       "seconds": seconds,
                       "voices": voices, "uncertain_voices": sum(v["uncertain"] for v in voices)},
