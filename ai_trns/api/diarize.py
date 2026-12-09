@@ -14,7 +14,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 
 from .. import sources
-from ..diarize import KIND, labels
+from ..diarize import KIND, hosts, labels, timed
 from ..diarize.srt import parse_srt
 from . import config, results
 from .auth import Principal, principal
@@ -63,13 +63,33 @@ def fetch_sources(job_dir: str, uid: str, vocab_text: str):
         log.exception("sources %s: not saved", uid)
 
 
-def _job(request: Request, who: Principal, fmt: str, audio, url, srt, samples, sample_names, lang, speakers,
-         paragraphs: bool = False, source: Optional[UploadFile] = None, uid: Optional[str] = None,
-         background: Optional[BackgroundTasks] = None, start: Optional[str] = None, end: Optional[str] = None):
+def input_cues(srt: Optional[UploadFile], words: Optional[UploadFile]) -> list[dict]:
+    """The job's cues: from the SRT (the engine times their words), or from words timed already (timed: the
+    engine keeps their times, no CTC). Exactly one of them"""
+    if (srt is None) == (words is None):
+        raise HTTPException(400, "srt or words: one of them")
+    if words is not None:
+        try:
+            return timed.cues_from_words(timed.parse_words(words.file.read()))
+        except ValueError as e:
+            raise HTTPException(400, f"Invalid words: {e}")
     try:
-        cues = parse_srt(srt.file.read().decode("utf-8-sig"))
+        return parse_srt(srt.file.read().decode("utf-8-sig"))
     except (UnicodeDecodeError, ValueError) as e:
         raise HTTPException(400, f"Invalid SRT: {e}")
+
+
+def _job(request: Request, who: Principal, fmt: str, audio, url, srt, samples, sample_names, lang, speakers,
+         paragraphs: bool = False, source: Optional[UploadFile] = None, uid: Optional[str] = None,
+         background: Optional[BackgroundTasks] = None, start: Optional[str] = None, end: Optional[str] = None,
+         words: Optional[UploadFile] = None, recorded: Optional[str] = None):
+    cues = input_cues(srt, words)
+    spans = None
+    if recorded is not None and recorded.strip():
+        try:
+            spans = hosts.parse_spans(json.loads(recorded))
+        except ValueError as e:  # json.JSONDecodeError is one
+            raise HTTPException(400, f"recorded: {e}")
     uid = (uid or "").strip() or None
     if uid and not sources.UID_RE.match(uid):
         raise HTTPException(400, "uid: a kmedia content unit id (8 letters and digits)")
@@ -84,7 +104,7 @@ def _job(request: Request, who: Principal, fmt: str, audio, url, srt, samples, s
     store = request.app.state.store
     params = {"kind": KIND, "lang": lang, "formats": [fmt], "profile": None, "fix_rtl": False,
               "samples": named, "speakers": {k: v for k, v in speakers.items() if v is not None},
-              "paragraphs": paragraphs}
+              "paragraphs": paragraphs, "timed_words": words is not None}
     part = clip_of(start, end)
     if part:
         params["clip"] = part
@@ -95,13 +115,19 @@ def _job(request: Request, who: Principal, fmt: str, audio, url, srt, samples, s
         params["source_name"] = os.path.basename(source.filename or "source")
     if uid:
         params["uid"] = uid
+    if spans is not None:
+        params["recorded"] = [list(s) for s in spans]
     job_id = create_job(store, who, params, audio, url, inputs, uploads)
     if uid and not text and background is not None:
         background.add_task(fetch_sources, store.job_dir(job_id), uid, " ".join(c["text"] for c in cues))
     return job_view(store, store.get(job_id))
 
 
-# POST /diarize/srt  multipart: audio=<file> or url=<str>, srt=<file>,
+# POST /diarize/srt  multipart: audio=<file> or url=<str>, srt=<file> or words=<file>,
+#   words: JSON, words timed already instead of an SRT -- a list or a document with "words" (a words document,
+#   a diarize job's ?format=json); a word: "word", "start" / "end" (or "start_s" / "end_s"), optional "segment"
+#   or "cue". Their times are kept (no CTC alignment); cues: their segments, else cut at pauses
+#   (ai_trns.diarize.timed). The job's stats "timed_cues": cues taken so.
 #   samples=<file> (0..N, voice samples of known speakers on top of the worker's built-in ones; same name overrides),
 #   sample_names=<str> (0..N, same order as samples; default: sample filename without extension),
 #   num_speakers / min_speakers / max_speakers=<int> (optional hints), lang (default he: CTC romanization)
@@ -110,23 +136,24 @@ def _job(request: Request, who: Principal, fmt: str, audio, url, srt, samples, s
 # Counts in the job's "stats" and the result's X-Diarize-* headers.
 @router.post("/srt", status_code=202)
 def diarize_srt(request: Request, who: Principal = Depends(principal),
-                audio: Optional[UploadFile] = File(None), url: Optional[str] = Form(None), srt: UploadFile = File(...),
+                audio: Optional[UploadFile] = File(None), url: Optional[str] = Form(None),
+                srt: Optional[UploadFile] = File(None), words: Optional[UploadFile] = File(None),
                 samples: list[UploadFile] = File(default=[]), sample_names: list[str] = Form(default=[]),
                 num_speakers: Optional[int] = Form(None, ge=1), min_speakers: Optional[int] = Form(None, ge=1),
                 max_speakers: Optional[int] = Form(None, ge=1), lang: Literal["en", "he", "ru"] = Form("he"),
                 paragraphs: bool = Form(False), source: Optional[UploadFile] = File(None),
                 uid: Optional[str] = Form(None), start: Optional[str] = Form(None), end: Optional[str] = Form(None),
-                background: BackgroundTasks = None):
+                recorded: Optional[str] = Form(None), background: BackgroundTasks = None):
     return _job(request, who, "srt", audio, url, srt, samples, sample_names, lang,
                 dict(num_speakers=num_speakers, min_speakers=min_speakers, max_speakers=max_speakers), paragraphs, source,
-                uid, background, start, end)
+                uid, background, start, end, words, recorded)
 
 
 # POST /diarize/words  same fields as /diarize/srt, the same job
 # GET /jobs/{id}/result: the diarization document (ai_trns.diarize):
 #   {"words": [{"word", "start", "end", "speaker", "cue"}], "stats": {"speakers", "named", "mixed_cues",
-#    "vad_fallback_cues"}, ...}; every word timed by CTC forced alignment (VAD fallback per cue),
-#   cue = 0-based SRT cue index. ?format=srt: the labeled SRT.
+#    "vad_fallback_cues", "timed_cues"}, ...}; every word timed by CTC forced alignment (VAD fallback per cue),
+#   words given timed (words=) keep their times; cue = 0-based cue index. ?format=srt: the labeled SRT.
 #   paragraphs=true: the worker also splits the Rav's turns into paragraphs (the mdb-lora model, ai_trns.paragraphs);
 #   ?format=paragraphs: [{"speaker", "label", "start", "end", "text", "words"}] -- a new paragraph at every speaker
 #   change, inside the Rav's turns where the model puts one (without paragraphs=true: speaker turns only).
@@ -139,18 +166,24 @@ def diarize_srt(request: Request, who: Principal = Depends(principal),
 #   (+ "sources_error"), and the same in ?format=paragraphs "stats". An uploaded file: kind "upload".
 #   start / end (optional; seconds, 3m17s or 03:17; no end: to the end): only this clip of the media is diarized;
 #   the SRT's cues (in the media's time) outside it are dropped, the result's times stay the media's.
+#   recorded (optional; JSON [[start, end], ...], seconds of the media): where the lesson plays a recording of an
+#   earlier lesson (archive-stt finds it: "(מוקלט מתאריך …)", its audiomatch). The voices that speak outside these
+#   spans, long enough and almost only there, are the hosts: Host1 / Host2 (מנחה 1 / מנחה 2), by first appearance,
+#   never the reader (ai_trns.diarize.hosts). The result: "recorded", stats "hosts". [] = no recording at all.
 @router.post("/words", status_code=202)
 def diarize_words(request: Request, who: Principal = Depends(principal),
-                  audio: Optional[UploadFile] = File(None), url: Optional[str] = Form(None), srt: UploadFile = File(...),
+                  audio: Optional[UploadFile] = File(None), url: Optional[str] = Form(None),
+                  srt: Optional[UploadFile] = File(None), words: Optional[UploadFile] = File(None),
                   samples: list[UploadFile] = File(default=[]), sample_names: list[str] = Form(default=[]),
                   num_speakers: Optional[int] = Form(None, ge=1), min_speakers: Optional[int] = Form(None, ge=1),
                   max_speakers: Optional[int] = Form(None, ge=1), lang: Literal["en", "he", "ru"] = Form("he"),
                   paragraphs: bool = Form(False), source: Optional[UploadFile] = File(None),
                   uid: Optional[str] = Form(None), start: Optional[str] = Form(None),
-                  end: Optional[str] = Form(None), background: BackgroundTasks = None):
+                  end: Optional[str] = Form(None), recorded: Optional[str] = Form(None),
+                  background: BackgroundTasks = None):
     return _job(request, who, "json", audio, url, srt, samples, sample_names, lang,
                 dict(num_speakers=num_speakers, min_speakers=min_speakers, max_speakers=max_speakers), paragraphs, source,
-                uid, background, start, end)
+                uid, background, start, end, words, recorded)
 
 
 class _Word(BaseModel):

@@ -54,7 +54,7 @@ class Models:
         from ..diarize.engine import Diarizer
         return self._load(DIARIZE, lambda: Diarizer(config.SPEAKERS_DIR, config.DEVICE, config.DIARIZE_PIPELINE,
                                                     config.HF_TOKEN, config.DIARIZE_EXTRA_THRESHOLD,
-                                                    config.DIARIZE_STEP))
+                                                    config.DIARIZE_STEP, config.SPEAKER_THRESHOLDS))
 
     def unload_if_idle(self):
         if self.loaded and time.time() - self.last_used > config.IDLE_UNLOAD_S:
@@ -168,6 +168,10 @@ def diarize(client: Client, models: Models, job: dict, job_dir: str, wav_file: s
         should_cancel=beat.cancelled.is_set)
     if window:
         clip.shift_diarize_doc(doc, window[0])
+    if params.get("recorded") is not None:
+        from ..diarize import hosts
+        found = hosts.mark(doc, hosts.parse_spans(params["recorded"]))
+        log.info("hosts outside the recording: %s", found)
     if params.get("paragraphs"):
         beat.update("paragraphs", CONVERT_SHARE + share)
         add_paragraphs(doc)
@@ -175,7 +179,7 @@ def diarize(client: Client, models: Models, job: dict, job_dir: str, wav_file: s
 
 
 def add_paragraphs(doc: dict) -> None:
-    """The Rav's paragraph starts from the paragraphing service into the diarization document
+    """The teachers' (Rav, Rabash) paragraph starts from the paragraphing service into the diarization document
     (ai_trns.paragraphs); if the service cannot be used, the reason goes to its stats and the job still succeeds"""
     from ..paragraphs import build, client
     stats = doc.setdefault("stats", {})

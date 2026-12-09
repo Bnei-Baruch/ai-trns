@@ -34,6 +34,18 @@ def test_model_text_is_the_rav_turns_with_word_offsets():
     assert [text[o:].split()[0] for o in offsets] == [w["word"] for w in (words[i] for i in index)]
 
 
+def test_model_text_takes_rabash_turns_too():
+    words = doc_of([("שלום", "Rabash"), ("חברים.", "Rabash"), ("שאלה?", "SPEAKER_01"), ("כן.", "Rabash")])["words"]
+    text, index, _ = build.model_text(words, build.speaker_turns(words))
+    assert text == "שלום חברים. כן."
+    assert index == [0, 1, 3]
+
+
+def test_rabash_reading_the_source_is_not_the_reader():
+    words = doc_of([(w, "Rabash") for w in LONG_SOURCE.split()[:20]] + RAV)["words"]
+    assert build.reader_turns(words, build.speaker_turns(words), LONG_SOURCE) == set()
+
+
 def test_sentence_breaks_become_word_starts():
     words = doc_of(LESSON)["words"]
     text, index, offsets = build.model_text(words, build.speaker_turns(words))

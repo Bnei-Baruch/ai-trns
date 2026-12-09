@@ -24,9 +24,9 @@
 - [ ] Связь `stt → API`: открыть порт `stt → ai-tools`, или через Angie, или push от API.
 
 ### Live убран (2026-12-09, ветка `remove-live`)
-- [ ] На `ai-tools` после деплоя: `systemctl disable --now ai-trns-live-worker`, удалить unit, `ai-trns-live-worker.env`,
-      `/home/ai-trns/work-live`; из `ai-trns-api.env` — `AI_TRNS_GOOGLE_*` и файл ключа Google.
-- [ ] Клиент `../ai-tools`: убрать страницу `/live` (`תמלול חי`) — API `/live` больше нет.
+- [x] Задеплоено (ai-trns `diarize-timed-words` e80f6c5, ai-tools master); `ai-trns-live-worker` выключен и удалён,
+      `work-live` удалён. Клиент `../ai-tools`: страница `/live` убрана (PR #10).
+- [ ] На `ai-tools` осталось удалить `ai-trns-live-worker.env`, `AI_TRNS_GOOGLE_*` в `ai-trns-api.env` и файл ключа Google.
 
 ### Спикеры и абзацы (`TASK-speakers-paragraphs.md`)
 - [ ] Включить `AI_TRNS_PARAGRAPHS_MIN_WORDS=40` на `ai-tools` вместе с деплоем ветки (абзацев 510 вместо 778 при 416 у редактора).
@@ -39,6 +39,9 @@
 - [ ] Решить про `AI_TRNS_DIARIZE_STEP=0.2`: минус ~45 с на часовой урок ценой одного пункта точности у студентов.
 - [ ] Память GPU на `stt`: сессия mdb-lora заметила, что после выгрузки модели по простою процесс сервиса
       продолжал держать 2,1 ГБ. Проверить на `stt` (из этой сессии доступа не было).
+
+### Качество и скорость диаризации — `TASK-diarization-quality.md`
+- [ ] Задеплоить `diarize-timed-words` (Рабаш + готовые слова), проверить Рабаша, затем пункты задачи.
 
 ### Сервис whisper_trainer
 - [ ] `<whisper_trainer>:8765` 2026-11-04 отказывает в соединении (хост жив). Пока он лежит, воркер распознаёт своей моделью

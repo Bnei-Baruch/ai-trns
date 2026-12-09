@@ -60,13 +60,20 @@ def window(clip: dict, duration: float) -> tuple[float, float]:
 
 def cues_to_clip(cues: list[dict], start: float, end: float) -> list[dict]:
     """Media-time cues -> clip-time cues for the clip's audio, one per cue (diarize keeps cue indices): a cue
-    outside the clip gets no text (skipped), one across its edge is clamped to it"""
+    outside the clip gets no text (skipped), one across its edge is clamped to it. A cue's timed words
+    (ai_trns.diarize.timed): those whose middle is in the clip, in clip time; the text is theirs"""
     out = []
     for c in cues:
         s, e = max(c["start"], start), min(c["end"], end)
         inside = e > s
-        out.append({**c, "start": round(s - start, 3) if inside else 0.0,
-                    "end": round(e - start, 3) if inside else 0.0, "text": c["text"] if inside else ""})
+        cue = {**c, "start": round(s - start, 3) if inside else 0.0,
+               "end": round(e - start, 3) if inside else 0.0, "text": c["text"] if inside else ""}
+        if c.get("words") is not None:
+            words = [{"word": w["word"], "start": round(max(w["start"], start) - start, 3),
+                      "end": round(min(w["end"], end) - start, 3)}
+                     for w in c["words"] if inside and start <= (w["start"] + w["end"]) / 2 < end]
+            cue["words"], cue["text"] = words, " ".join(w["word"] for w in words)
+        out.append(cue)
     return out
 
 
@@ -91,6 +98,10 @@ def shift_diarize_doc(doc: dict, start: float) -> dict:
     for w in doc.get("words", []):
         w["start"] = round(w["start"] + start, 3)
         w["end"] = round(w["end"] + start, 3)
+    for found in (doc.get("regions") or {}).values():
+        for r in found:
+            r["start"] = round(r["start"] + start, 1)
+            r["end"] = round(r["end"] + start, 1)
     doc["duration_s"] = round(doc["duration_s"] + start, 3)
     return doc
 

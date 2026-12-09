@@ -118,6 +118,15 @@ def test_match_samples_one_to_one_with_threshold():
     assert mapping.match_samples(sim, 0.72) == {0: 1}
 
 
+def test_match_samples_per_speaker_threshold():
+    # Rabash (row 1) needs 0.65: his 0.6 cluster stays anonymous, the Rav keeps 0.5
+    sim = np.array([[0.55, 0.1], [0.2, 0.6]])
+    assert mapping.match_samples(sim, [0.5, 0.65]) == {0: 0}
+    report = mapping.voice_report(["Rav", "Rabash"], sim, {0: 0}, [0.5, 0.65])
+    assert [(r["speaker"], r["named"], r["uncertain"]) for r in report] == [("Rav", True, True), ("Rabash", False, True)]
+    assert mapping.match_samples(np.array([[0.55, 0.1], [0.2, 0.7]]), [0.5, 0.65]) == {0: 0, 1: 1}
+
+
 def test_match_samples_extra_clusters_off_by_default():
     # cluster 2 is the Rav's voice too, but one-to-one gives it nobody
     sim = np.array([[0.8, 0.1, 0.6], [0.2, 0.7, 0.1]])

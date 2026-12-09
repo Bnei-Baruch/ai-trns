@@ -35,7 +35,7 @@ from ai_trns.paragraphs import build, evaluate  # noqa: E402
 
 # mdb-lora adapters/paragraphing/segment.py SENTENCE_END_RE: the sentences the adapter numbers
 SENTENCE_END_RE = re.compile(r"(?:[.!?…:]+[\"'”’»)\]*]*|\*|\d\))(?= )")
-RAV = build.MODEL_SPEAKER
+RAV = build.MODEL_SPEAKERS[0]
 
 
 def read_set(path):
