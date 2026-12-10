@@ -196,6 +196,52 @@ def job_result(job_id: str, format: Optional[str] = Query(None, description="def
     return Response(content, media_type=results.MEDIA_TYPES[fmt], headers=headers)
 
 
+@app.put("/jobs/{job_id}/recorded")
+def job_recorded(job_id: str, body: dict = Body(..., description='{"recorded": [[start, end], ...]} -- seconds; [] '
+                                                                   'or null: none'),
+                 who: Principal = Depends(principal)):
+    """A finished diarize job's recorded spans, known after it (the Rav's clips): its hosts are marked again
+    (ai_trns.diarize.hosts) and its formats rendered anew from the worker's document -- no GPU"""
+    from ..diarize import hosts
+    job = get_job(job_id, who)
+    if kind_of(job["params"]) != "diarize":
+        raise HTTPException(422, "not a diarize job")
+    if job["status"] != DONE:
+        raise HTTPException(409, f"job is {job['status']}")
+    try:
+        spans = hosts.parse_spans(body.get("recorded") or [])
+    except (ValueError, TypeError) as e:
+        raise HTTPException(400, f"recorded: {e}")
+    job_dir = app.state.store.job_dir(job_id)
+    with open(os.path.join(job_dir, "result.json"), encoding="utf-8") as f:
+        doc = json.load(f)
+    hosts.unmark(doc)
+    found = hosts.mark(doc, spans) if spans else {}
+    if not spans:
+        doc.setdefault("stats", {})["hosts"] = []
+    try:
+        stats = write_results(job_dir, job["params"], doc)
+    except (KeyError, TypeError, ValueError, RuntimeError) as e:
+        log.exception("job %s: re-render with recorded spans", job_id)
+        raise HTTPException(422, f"bad document: {e}")
+    app.state.store.update(job_id, stats=json.dumps(stats) if stats else None)
+    log.info("job %s: %d recorded spans, hosts %s", job_id, len(spans), found)
+    return {**job_view(get_job(job_id, who)), "recorded": doc.get("recorded", []),
+            "hosts": doc["stats"].get("hosts", [])}
+
+
+def write_results(job_dir: str, params: dict, doc: dict) -> dict:
+    """The worker's document and its formats into the job dir (result.json is the job's real result: the other
+    formats can be rendered from it later); the job's stats. Raises as results.render"""
+    stats = {}
+    for fmt in ["json", *params["formats"]]:
+        content, fmt_stats = results.render(job_dir, params, doc, fmt)
+        stats.update(fmt_stats or {})
+        with open(os.path.join(job_dir, results.file_name(fmt)), "wb") as f:
+            f.write(content if isinstance(content, bytes) else content.encode("utf-8"))
+    return stats
+
+
 @app.delete("/jobs/{job_id}")
 def cancel_job(job_id: str, who: Principal = Depends(principal)):
     """A running job's worker learns about it on its next heartbeat"""
@@ -285,14 +331,8 @@ def worker_result(job_id: str, worker: str, doc: dict = Body(...)):
     seen(worker, job=None)
     store, params = app.state.store, job["params"]
     job_dir = store.job_dir(job_id)
-    stats = {}
     try:
-        # result.json is the job's real result: other formats can be rendered from it later
-        for fmt in ["json", *params["formats"]]:
-            content, fmt_stats = results.render(job_dir, params, doc, fmt)
-            stats.update(fmt_stats or {})
-            with open(os.path.join(job_dir, results.file_name(fmt)), "wb") as f:
-                f.write(content if isinstance(content, bytes) else content.encode("utf-8"))
+        stats = write_results(job_dir, params, doc)
     except (KeyError, TypeError, ValueError, RuntimeError) as e:
         log.exception("job %s: bad document from %s", job_id, worker)
         store.update(job_id, status=ERROR, error=f"bad document: {e}", finished=time.time())
