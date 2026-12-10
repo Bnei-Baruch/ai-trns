@@ -7,6 +7,9 @@ the Rav's (Rav / reader / students by diarization); a voice that speaks outside 
 there, is a host: Host1, Host2 in the order they first speak. A host who reads stays a host (paragraphs: never the
 reader).
 
+Spans known only after the job (the Rav's clips archive-stt finds by its regions): PUT /jobs/{id}/recorded marks
+the hosts in the finished job's document again (unmark, then mark) and renders its formats anew -- no GPU.
+
 69tFaC6L (2026-12-09): the recording is 0:00-25:09 (source lesson 7ACGV64y), after it two voices that never speak
 before -- 4 and 2 minutes.
 
@@ -59,6 +62,17 @@ def find(words: list[dict], recorded: list[tuple[float, float]], min_s: float = 
     candidates = [s for s in total if outside[s] >= min_s and outside[s] >= min_outside * total[s]]
     chosen = sorted(candidates, key=lambda s: -outside[s])[:len(HOSTS)]
     return {s: host for s, host in zip(sorted(chosen, key=lambda s: first[s]), HOSTS)}
+
+
+def unmark(doc: dict) -> None:
+    """Undoes mark: the hosts' words get their voices back (doc["stats"]["hosts"]), the spans are dropped"""
+    stats = doc.get("stats") or {}
+    voices = {h["speaker"]: h["voice"] for h in stats.get("hosts") or []}
+    for w in doc["words"]:
+        if w.get("speaker") in voices:
+            w["speaker"] = voices[w["speaker"]]
+    doc.pop("recorded", None)
+    stats.pop("hosts", None)
 
 
 def mark(doc: dict, recorded: list[tuple[float, float]]) -> Optional[dict]:
